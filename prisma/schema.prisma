@@ -49,6 +49,7 @@ model Machine {
   createdAt     DateTime  @default(now()) @map("created_at")
   removedAt     DateTime? @map("removed_at")
   configuration Json?     @default("{}") @map("configuration")
+  liveState     Json?     @map("live_state")
 
   barangay       Barangay       @relation(fields: [barangayId], references: [id])
   batches        CompostBatch[]

@@ -441,10 +441,17 @@ export class MachinesService {
       orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
     });
 
+    const liveStatePayload =
+      ((machine as { liveState?: unknown }).liveState as Record<
+        string,
+        unknown
+      > | null) ?? null;
     const telemetryPayload =
       (latestTelemetry?.payload as Record<string, unknown> | null) ?? null;
     const actuators =
-      (telemetryPayload?.actuators as Record<string, unknown> | null) ?? null;
+      (liveStatePayload?.actuators as Record<string, unknown> | null) ??
+      (telemetryPayload?.actuators as Record<string, unknown> | null) ??
+      null;
 
     const blowerRunning = Boolean(
       actuators?.blower_running ||
@@ -503,7 +510,9 @@ export class MachinesService {
       (latestSprinklerLog?.metadata as Record<string, unknown> | null) ?? null;
 
     const automation =
-      (telemetryPayload?.automation as Record<string, unknown> | null) ?? null;
+      (liveStatePayload?.automation as Record<string, unknown> | null) ??
+      (telemetryPayload?.automation as Record<string, unknown> | null) ??
+      null;
     const remainingMs =
       typeof automation?.aeration_remaining_ms === 'number'
         ? automation.aeration_remaining_ms

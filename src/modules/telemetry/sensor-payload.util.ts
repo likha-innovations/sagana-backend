@@ -51,3 +51,47 @@ export function extractSensorMetrics(
 
   return { temperature, moisture, oxygen, co2 };
 }
+
+const SENSOR_KEYS = [
+  'bme280',
+  'ds18b20',
+  'scd41',
+  'o2',
+  'moisture',
+  'temperature',
+  'oxygen',
+  'co2',
+] as const;
+const LIVE_STATE_KEYS = ['doors', 'actuators', 'automation'] as const;
+
+export function pickSensorPayload(
+  rawPayload: unknown,
+): Record<string, unknown> {
+  const payload = asRecord(rawPayload);
+  if (!payload) return {};
+  const result: Record<string, unknown> = {};
+  for (const key of SENSOR_KEYS) {
+    if (key in payload) {
+      result[key] = payload[key];
+    }
+  }
+  return result;
+}
+
+export function pickLiveStatePayload(
+  rawPayload: unknown,
+): Record<string, unknown> | null {
+  const payload = asRecord(rawPayload);
+  if (!payload) return null;
+  const result: Record<string, unknown> = {};
+  let hasAny = false;
+  for (const key of LIVE_STATE_KEYS) {
+    if (key in payload) {
+      result[key] = payload[key];
+      hasAny = true;
+    }
+  }
+  if (!hasAny) return null;
+  result.updatedAt = new Date().toISOString();
+  return result;
+}

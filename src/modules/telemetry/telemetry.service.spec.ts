@@ -100,6 +100,62 @@ describe('TelemetryService', () => {
     expect(result.macAddress).toBe('AA:BB:CC:DD:EE:FF');
   });
 
+  it('should split incoming telemetry into sensors-only sensorReading and machine.liveState', async () => {
+    const prisma = (service as any).prisma;
+    prisma.machine.findUnique.mockResolvedValue({
+      id: 'machine_1',
+      name: 'Composter 1',
+      barangayId: 'brgy_1',
+      batches: [{ id: 'batch_1', status: 'active' }],
+    });
+    prisma.machine.update.mockResolvedValue({});
+    prisma.sensorReading.create.mockResolvedValue({});
+
+    const telemetryPayload = Buffer.from(
+      JSON.stringify({
+        bme280: { temp: 34.2, humidity: 62.0, pressure: 1013.2 },
+        ds18b20: { probe1: 42.1, probe2: 43.0, probe3: 41.5 },
+        scd41: { co2: 610, co2_ppm: 610 },
+        o2: 17.5,
+        moisture: { sensor1: 55.0, sensor2: 58.0 },
+        doors: { middle_door_closed: true },
+        actuators: { blower_running: true },
+        automation: { aeration_remaining_ms: 120000 },
+      }),
+    );
+
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry',
+      telemetryPayload,
+    );
+
+    expect(prisma.machine.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { macAddress: 'AA:BB:CC:DD:EE:FF' },
+        data: expect.objectContaining({
+          liveState: expect.objectContaining({
+            doors: { middle_door_closed: true },
+            actuators: { blower_running: true },
+            automation: { aeration_remaining_ms: 120000 },
+          }),
+        }),
+      }),
+    );
+
+    expect(prisma.sensorReading.create).toHaveBeenCalledWith({
+      data: {
+        batchId: 'batch_1',
+        payload: {
+          bme280: { temp: 34.2, humidity: 62.0, pressure: 1013.2 },
+          ds18b20: { probe1: 42.1, probe2: 43.0, probe3: 41.5 },
+          scd41: { co2: 610, co2_ppm: 610 },
+          o2: 17.5,
+          moisture: { sensor1: 55.0, sensor2: 58.0 },
+        },
+      },
+    });
+  });
+
   it('should ingest discrete automation events and broadcast them', async () => {
     const prisma = (service as any).prisma;
     prisma.machine.findUnique.mockResolvedValue({

@@ -5,6 +5,10 @@ import { MqttService } from '../../infrastructure/mqtt/mqtt.service';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { TelemetryGateway } from './telemetry.gateway';
 import { PublishCommandDto } from './dto/publish-command.dto';
+import {
+  pickLiveStatePayload,
+  pickSensorPayload,
+} from './sensor-payload.util';
 
 // Topic patterns
 const TELEMETRY_TOPIC_REGEX = /^sagana\/devices\/([^/]+)\/telemetry$/;
@@ -423,10 +427,17 @@ export class TelemetryService implements OnModuleInit {
         return;
       }
 
-      // Update lastSeen timestamp, ensure active status & persist JSON sensor reading
+      // Update lastSeen, liveState (doors/actuators/automation), and persist sensors-only reading
+      const liveState = pickLiveStatePayload(parsedData);
       await this.prisma.machine.update({
         where: { macAddress },
-        data: { lastSeen: new Date(), status: 'active' },
+        data: {
+          lastSeen: new Date(),
+          status: 'active',
+          ...(liveState
+            ? { liveState: liveState as Prisma.InputJsonObject }
+            : {}),
+        },
       });
 
       const activeBatch = machine.batches?.[0];
@@ -434,7 +445,7 @@ export class TelemetryService implements OnModuleInit {
         await this.prisma.sensorReading.create({
           data: {
             batchId: activeBatch.id,
-            payload: parsedData as Prisma.InputJsonObject,
+            payload: pickSensorPayload(parsedData) as Prisma.InputJsonObject,
           },
         });
       }
