@@ -58,12 +58,6 @@ async function main() {
     const machineIds = machines.map((m) => m.id);
 
     const result = await prisma.$transaction(async (tx) => {
-      const sensors = await tx.sensor.findMany({
-        where: { machineId: { in: machineIds } },
-        select: { id: true },
-      });
-      const sensorIds = sensors.map((s) => s.id);
-
       const batches = await tx.compostBatch.findMany({
         where: { machineId: { in: machineIds } },
         select: { id: true },
@@ -73,14 +67,14 @@ async function main() {
       const deletedSensorReadings = await tx.sensorReading.deleteMany({
         where: {
           OR: [
-            { sensorId: { in: sensorIds } },
+            { machineId: { in: machineIds } },
             { batchId: { in: batchIds } },
           ],
         },
       });
 
       const deletedSensors = await tx.sensor.deleteMany({
-        where: { id: { in: sensorIds } },
+        where: { machineId: { in: machineIds } },
       });
 
       const deletedFeedstocks = await tx.batchFeedstock.deleteMany({
@@ -104,10 +98,6 @@ async function main() {
         where: { id: { in: batchIds } },
       });
 
-      const deletedTelemetry = await tx.telemetryLog.deleteMany({
-        where: { machineId: { in: machineIds } },
-      });
-
       const deletedMachines = await tx.machine.deleteMany({
         where: { id: { in: machineIds } },
       });
@@ -117,7 +107,6 @@ async function main() {
         notifications: deletedNotifications.count,
         sensors: deletedSensors.count,
         sensorReadings: deletedSensorReadings.count,
-        telemetryLogs: deletedTelemetry.count,
         batches: deletedBatches.count,
         batchFeedstocks: deletedFeedstocks.count,
         compostingPhases: deletedPhases.count,

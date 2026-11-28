@@ -105,37 +105,15 @@ describe('Machine read access', () => {
 
   it('attaches latest readings from vertical sensor readings table when available', async () => {
     const recordedAt = new Date('2026-11-08T05:35:18.000Z');
-    const mockReadings = [
-      {
-        id: 'r1',
-        value: 55.4,
-        recordedAt,
-        sensorType: 'temperature',
+    prisma.sensorReading.findFirst.mockResolvedValue({
+      id: 'r1',
+      recordedAt,
+      payload: {
+        temperature: 55.4,
+        moisture: 62.1,
+        o2: 15.3,
+        co2: 680,
       },
-      {
-        id: 'r2',
-        value: 62.1,
-        recordedAt,
-        sensorType: 'moisture',
-      },
-      {
-        id: 'r3',
-        value: 15.3,
-        recordedAt,
-        sensorType: 'o2',
-      },
-      {
-        id: 'r4',
-        value: 680,
-        recordedAt,
-        sensorType: 'co2',
-      },
-    ];
-
-    prisma.sensorReading.findFirst.mockImplementation(({ where }) => {
-      const types = where.sensor.sensorType.in;
-      const match = mockReadings.find((r) => types.includes(r.sensorType));
-      return Promise.resolve(match ?? null);
     });
 
     const response = await request(app.getHttpServer())
@@ -284,7 +262,7 @@ describe('Machine read access', () => {
         id: 'batch_neo2',
         totalWeight: 35.5,
       });
-      prisma.telemetryLog.findFirst.mockResolvedValue({
+      prisma.sensorReading.findFirst.mockResolvedValue({
         recordedAt: new Date('2026-11-12T10:00:00Z'),
         payload: {
           actuators: {

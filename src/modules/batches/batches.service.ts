@@ -7,6 +7,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
+import { extractSensorMetrics } from '../telemetry/sensor-payload.util';
 
 const include = {
   machine: { select: { name: true } },
@@ -181,11 +182,10 @@ export class BatchesService {
       this.prisma.sensor.findMany({ where: { machineId: machine.id } }),
       this.prisma.sensorReading.findMany({
         where: {
-          sensor: { machineId: machine.id },
+          machineId: machine.id,
           ...(batch ? { batchId: batch.id } : {}),
           recordedAt: { gte: start, lte: end },
         },
-        include: { sensor: true },
         orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
         skip: query.offset,
         take: query.limit + 1,
@@ -193,26 +193,13 @@ export class BatchesService {
     ]);
     return {
       sensors,
-      readings: readings.slice(0, query.limit).map((reading) => {
-        const key =
-          reading.sensor.sensorType === 'o2'
-            ? 'oxygen'
-            : reading.sensor.sensorType;
-        const values = {
-          temperature: null,
-          moisture: null,
-          oxygen: null,
-          co2: null,
-        };
-        return {
-          ...values,
-          ...(key in values ? { [key]: reading.value } : {}),
-          id: `reading:${reading.id}`,
-          machineId: machine.id,
-          batchId: reading.batchId,
-          recordedAt: reading.recordedAt,
-        };
-      }),
+      readings: readings.slice(0, query.limit).map((reading) => ({
+        ...extractSensorMetrics(reading.payload),
+        id: `reading:${reading.id}`,
+        machineId: machine.id,
+        batchId: reading.batchId,
+        recordedAt: reading.recordedAt,
+      })),
       hasMore: readings.length > query.limit,
     };
   }

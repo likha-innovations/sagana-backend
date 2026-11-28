@@ -53,22 +53,10 @@ model Machine {
   barangay       Barangay        @relation(fields: [barangayId], references: [id])
   batches        CompostBatch[]
   sensors        Sensor[]
-  telemetryLogs  TelemetryLog[]
+  sensorReadings SensorReading[]
   notifications  Notification[]
 
   @@map("machines")
-}
-
-model TelemetryLog {
-  id         String   @id @default(cuid()) @map("telemetry_id")
-  machineId  String   @map("machine_id")
-  macAddress String   @map("mac_address")
-  payload    Json     @map("payload")
-  recordedAt DateTime @default(now()) @map("recorded_at")
-
-  machine Machine @relation(fields: [machineId], references: [id])
-
-  @@map("telemetry_logs")
 }
 
 model CompostBatch {
@@ -136,22 +124,24 @@ model Sensor {
   unit       String?
   status     String  @default("active")
 
-  machine        Machine         @relation(fields: [machineId], references: [id])
-  sensorReadings SensorReading[]
+  machine Machine @relation(fields: [machineId], references: [id])
 
   @@map("sensors")
 }
 
 model SensorReading {
   id         String   @id @default(cuid()) @map("reading_id")
-  batchId    String   @map("batch_id")
-  sensorId   String   @map("sensor_id")
+  machineId  String   @map("machine_id")
+  batchId    String?  @map("batch_id")
+  macAddress String   @map("mac_address")
+  payload    Json     @map("payload")
   recordedAt DateTime @default(now()) @map("recorded_at")
-  value      Float
 
-  batch  CompostBatch @relation(fields: [batchId], references: [id])
-  sensor Sensor       @relation(fields: [sensorId], references: [id])
+  machine Machine       @relation(fields: [machineId], references: [id])
+  batch   CompostBatch? @relation(fields: [batchId], references: [id])
 
+  @@index([machineId, recordedAt])
+  @@index([batchId, recordedAt])
   @@map("sensor_readings")
 }
 

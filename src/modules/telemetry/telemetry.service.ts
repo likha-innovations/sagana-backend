@@ -386,10 +386,19 @@ export class TelemetryService implements OnModuleInit {
         parsedData = { raw: rawString };
       }
 
-      // Look up machine by MAC to get the DB machineId
+      // Look up machine by MAC and any active batch for sensor reading association
       const machine = await this.prisma.machine.findUnique({
         where: { macAddress },
-        select: { id: true, name: true, barangayId: true },
+        select: {
+          id: true,
+          name: true,
+          barangayId: true,
+          batches: {
+            where: { status: 'active' },
+            select: { id: true },
+            take: 1,
+          },
+        },
       });
 
       if (!machine) {
@@ -400,15 +409,17 @@ export class TelemetryService implements OnModuleInit {
         return;
       }
 
-      // Update lastSeen timestamp, ensure active status & persist raw telemetry
+      // Update lastSeen timestamp, ensure active status & persist JSON sensor reading
       await this.prisma.machine.update({
         where: { macAddress },
         data: { lastSeen: new Date(), status: 'active' },
       });
 
-      await this.prisma.telemetryLog.create({
+      const activeBatch = machine.batches?.[0];
+      await this.prisma.sensorReading.create({
         data: {
           machineId: machine.id,
+          batchId: activeBatch?.id ?? null,
           macAddress,
           payload: parsedData as Prisma.InputJsonObject,
         },

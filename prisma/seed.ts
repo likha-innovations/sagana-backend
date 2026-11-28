@@ -43,17 +43,15 @@ async function purgeMachineData(machineId: string) {
     where: { machineId, sensorType: 'o2' },
   });
 
-  // Also purge any orphaned sensor readings for sensors attached to this machine
-  const sensors = await prisma.sensor.findMany({
-    where: { machineId },
-    select: { id: true },
+  // Purge any sensor readings for this machine or its batches
+  await prisma.sensorReading.deleteMany({
+    where: {
+      OR: [
+        { machineId },
+        ...(batchIds.length > 0 ? [{ batchId: { in: batchIds } }] : []),
+      ],
+    },
   });
-  const sensorIds = sensors.map((s) => s.id);
-  if (sensorIds.length > 0) {
-    await prisma.sensorReading.deleteMany({
-      where: { sensorId: { in: sensorIds } },
-    });
-  }
 }
 
 async function ensureSensors(machineId: string): Promise<Record<string, string>> {
@@ -95,16 +93,18 @@ interface LatestTargets {
 }
 
 function generatePhaseAwareReadings({
+  machineId,
+  macAddress,
   batchId,
-  sensorMap,
   startDate,
   endDate,
   phases,
   stepIntervalHours = 2,
   latestTargets,
 }: {
+  machineId: string;
+  macAddress: string;
   batchId: string;
-  sensorMap: Record<string, string>;
   startDate: Date;
   endDate: Date;
   phases: PhaseDefinition[];
@@ -112,10 +112,16 @@ function generatePhaseAwareReadings({
   latestTargets?: LatestTargets;
 }) {
   const readings: {
+    machineId: string;
+    macAddress: string;
     batchId: string;
-    sensorId: string;
     recordedAt: Date;
-    value: number;
+    payload: {
+      temperature: number;
+      moisture: number;
+      oxygen: number;
+      co2: number;
+    };
   }[] = [];
 
   const PHASE_TARGETS = {
@@ -169,6 +175,13 @@ function generatePhaseAwareReadings({
     const isLatest = i === timestamps.length - 1;
     const targets = getPhaseTargets(timestamp);
 
+    const payload = {
+      temperature: 0,
+      moisture: 0,
+      oxygen: 0,
+      co2: 0,
+    };
+
     for (const conf of SENSOR_CONFIGS) {
       const typeKey = conf.type as keyof LatestTargets;
       let val: number;
@@ -182,13 +195,16 @@ function generatePhaseAwareReadings({
         val = parseFloat((targetRange.min + span * 0.5 + variance).toFixed(1));
       }
 
-      readings.push({
-        batchId,
-        sensorId: sensorMap[conf.type],
-        recordedAt: timestamp,
-        value: val,
-      });
+      payload[typeKey] = val;
     }
+
+    readings.push({
+      machineId,
+      macAddress,
+      batchId,
+      recordedAt: timestamp,
+      payload,
+    });
   }
 
   return readings;
@@ -365,10 +381,10 @@ async function main() {
   await purgeMachineData(machine4.id);
 
   // Install / verify 4 sensors on all 4 canonical machines
-  const sensors1 = await ensureSensors(machine1.id);
-  const sensors2 = await ensureSensors(machine2.id);
+  await ensureSensors(machine1.id);
+  await ensureSensors(machine2.id);
   await ensureSensors(machine3.id);
-  const sensors4 = await ensureSensors(machine4.id);
+  await ensureSensors(machine4.id);
 
   // =========================================================================
   // SCENARIO 1: Machine 1 (Active Composting, Online)
@@ -414,8 +430,9 @@ async function main() {
   });
 
   const readings1 = generatePhaseAwareReadings({
+    machineId: machine1.id,
+    macAddress: machine1.macAddress,
     batchId: batch1.id,
-    sensorMap: sensors1,
     startDate: m1StartDate,
     endDate: new Date(),
     phases: [
@@ -485,8 +502,9 @@ async function main() {
   });
 
   const readings2 = generatePhaseAwareReadings({
+    machineId: machine2.id,
+    macAddress: machine2.macAddress,
     batchId: batch2.id,
-    sensorMap: sensors2,
     startDate: m2StartDate,
     endDate: m2CompletionDate,
     phases: [
@@ -559,8 +577,9 @@ async function main() {
   });
 
   const readings4 = generatePhaseAwareReadings({
+    machineId: machine4.id,
+    macAddress: machine4.macAddress,
     batchId: batch4.id,
-    sensorMap: sensors4,
     startDate: m4StartDate,
     endDate: m4OfflineDate,
     phases: [

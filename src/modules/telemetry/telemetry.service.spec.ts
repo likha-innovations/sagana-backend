@@ -26,7 +26,7 @@ describe('TelemetryService', () => {
         findUnique: jest.fn(),
         update: jest.fn(),
       },
-      telemetryLog: {
+      sensorReading: {
         create: jest.fn(),
       },
       notification: {

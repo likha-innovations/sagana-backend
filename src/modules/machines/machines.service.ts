@@ -8,6 +8,7 @@ import { Prisma, type Notification } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
 import { MqttService } from '../../infrastructure/mqtt/mqtt.service';
+import { extractSensorMetrics } from '../telemetry/sensor-payload.util';
 import { TelemetryGateway } from '../telemetry/telemetry.gateway';
 import type { RegisterMachineDto } from './dto/register-machine.dto';
 import type { UpdateMachineDto } from './dto/update-machine.dto';
@@ -89,61 +90,22 @@ export class MachinesService {
         return machine;
       }
 
-      const SENSOR_TYPES = [
-        { key: 'temperature' as const, queryTypes: ['temperature'] },
-        { key: 'moisture' as const, queryTypes: ['moisture'] },
-        { key: 'oxygen' as const, queryTypes: ['oxygen', 'o2'] },
-        { key: 'co2' as const, queryTypes: ['co2'] },
-      ];
+      const reading = await this.prisma.sensorReading.findFirst({
+        where: { machineId: machine.id },
+        orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
+      });
 
-      const results = await Promise.all(
-        SENSOR_TYPES.map(async ({ key, queryTypes }) => {
-          const reading = await this.prisma.sensorReading.findFirst({
-            where: {
-              sensor: {
-                machineId: machine.id,
-                sensorType: { in: queryTypes },
-              },
-            },
-            orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
-          });
-          return { key, reading };
-        }),
-      );
-
-      let hasAnyReading = false;
-      let latestTimestamp: Date | undefined;
-      const values: {
-        temperature: number | null;
-        moisture: number | null;
-        oxygen: number | null;
-        co2: number | null;
-      } = {
-        temperature: null,
-        moisture: null,
-        oxygen: null,
-        co2: null,
-      };
-
-      for (const { key, reading } of results) {
-        if (reading) {
-          hasAnyReading = true;
-          values[key] = reading.value;
-          if (!latestTimestamp || reading.recordedAt > latestTimestamp) {
-            latestTimestamp = reading.recordedAt;
-          }
-        }
-      }
-
-      if (!hasAnyReading || !latestTimestamp) {
+      if (!reading) {
         return machine;
       }
+
+      const values = extractSensorMetrics(reading.payload);
 
       return {
         ...machine,
         latestReadings: {
           ...values,
-          updatedAt: latestTimestamp.toISOString(),
+          updatedAt: reading.recordedAt.toISOString(),
         },
       };
     } catch {
@@ -474,7 +436,7 @@ export class MachinesService {
       orderBy: { startDate: 'desc' },
     });
 
-    const latestTelemetry = await this.prisma.telemetryLog.findFirst({
+    const latestTelemetry = await this.prisma.sensorReading.findFirst({
       where: { machineId },
       orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
     });
