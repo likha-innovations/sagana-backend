@@ -43,15 +43,12 @@ async function purgeMachineData(machineId: string) {
     where: { machineId, sensorType: 'o2' },
   });
 
-  // Purge any sensor readings for this machine or its batches
-  await prisma.sensorReading.deleteMany({
-    where: {
-      OR: [
-        { machineId },
-        ...(batchIds.length > 0 ? [{ batchId: { in: batchIds } }] : []),
-      ],
-    },
-  });
+  // Purge any sensor readings for this machine's batches
+  if (batchIds.length > 0) {
+    await prisma.sensorReading.deleteMany({
+      where: { batchId: { in: batchIds } },
+    });
+  }
 }
 
 async function ensureSensors(machineId: string): Promise<Record<string, string>> {
@@ -93,8 +90,6 @@ interface LatestTargets {
 }
 
 function generatePhaseAwareReadings({
-  machineId,
-  macAddress,
   batchId,
   startDate,
   endDate,
@@ -102,8 +97,6 @@ function generatePhaseAwareReadings({
   stepIntervalHours = 2,
   latestTargets,
 }: {
-  machineId: string;
-  macAddress: string;
   batchId: string;
   startDate: Date;
   endDate: Date;
@@ -112,8 +105,6 @@ function generatePhaseAwareReadings({
   latestTargets?: LatestTargets;
 }) {
   const readings: {
-    machineId: string;
-    macAddress: string;
     batchId: string;
     recordedAt: Date;
     payload: {
@@ -201,8 +192,6 @@ function generatePhaseAwareReadings({
 
     const round1 = (n: number) => parseFloat(n.toFixed(1));
     readings.push({
-      machineId,
-      macAddress,
       batchId,
       recordedAt: timestamp,
       payload: {
@@ -453,8 +442,6 @@ async function main() {
   });
 
   const readings1 = generatePhaseAwareReadings({
-    machineId: machine1.id,
-    macAddress: machine1.macAddress,
     batchId: batch1.id,
     startDate: m1StartDate,
     endDate: new Date(),
@@ -525,8 +512,6 @@ async function main() {
   });
 
   const readings2 = generatePhaseAwareReadings({
-    machineId: machine2.id,
-    macAddress: machine2.macAddress,
     batchId: batch2.id,
     startDate: m2StartDate,
     endDate: m2CompletionDate,
@@ -600,8 +585,6 @@ async function main() {
   });
 
   const readings4 = generatePhaseAwareReadings({
-    machineId: machine4.id,
-    macAddress: machine4.macAddress,
     batchId: batch4.id,
     startDate: m4StartDate,
     endDate: m4OfflineDate,

@@ -91,7 +91,7 @@ export class MachinesService {
       }
 
       const reading = await this.prisma.sensorReading.findFirst({
-        where: { machineId: machine.id },
+        where: { batch: { machineId: machine.id } },
         orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
       });
 
@@ -437,7 +437,7 @@ export class MachinesService {
     });
 
     const latestTelemetry = await this.prisma.sensorReading.findFirst({
-      where: { machineId },
+      where: { batch: { machineId } },
       orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
     });
 

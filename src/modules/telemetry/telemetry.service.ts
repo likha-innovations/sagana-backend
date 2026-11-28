@@ -433,9 +433,7 @@ export class TelemetryService implements OnModuleInit {
       if (activeBatch) {
         await this.prisma.sensorReading.create({
           data: {
-            machineId: machine.id,
             batchId: activeBatch.id,
-            macAddress,
             payload: parsedData as Prisma.InputJsonObject,
           },
         });

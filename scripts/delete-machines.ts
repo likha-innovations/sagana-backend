@@ -65,12 +65,7 @@ async function main() {
       const batchIds = batches.map((b) => b.id);
 
       const deletedSensorReadings = await tx.sensorReading.deleteMany({
-        where: {
-          OR: [
-            { machineId: { in: machineIds } },
-            { batchId: { in: batchIds } },
-          ],
-        },
+        where: { batchId: { in: batchIds } },
       });
 
       const deletedSensors = await tx.sensor.deleteMany({

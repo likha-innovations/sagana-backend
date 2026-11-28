@@ -50,10 +50,9 @@ model Machine {
   removedAt     DateTime? @map("removed_at")
   configuration Json?     @default("{}") @map("configuration")
 
-  barangay       Barangay        @relation(fields: [barangayId], references: [id])
+  barangay       Barangay       @relation(fields: [barangayId], references: [id])
   batches        CompostBatch[]
   sensors        Sensor[]
-  sensorReadings SensorReading[]
   notifications  Notification[]
 
   @@map("machines")
@@ -131,16 +130,12 @@ model Sensor {
 
 model SensorReading {
   id         String   @id @default(cuid()) @map("reading_id")
-  machineId  String   @map("machine_id")
-  batchId    String?  @map("batch_id")
-  macAddress String   @map("mac_address")
+  batchId    String   @map("batch_id")
   payload    Json     @map("payload")
   recordedAt DateTime @default(now()) @map("recorded_at")
 
-  machine Machine       @relation(fields: [machineId], references: [id])
-  batch   CompostBatch? @relation(fields: [batchId], references: [id])
+  batch CompostBatch @relation(fields: [batchId], references: [id])
 
-  @@index([machineId, recordedAt])
   @@index([batchId, recordedAt])
   @@map("sensor_readings")
 }

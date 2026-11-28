@@ -138,7 +138,7 @@ describe('BatchesService', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           batchId: 'b',
-          machineId: 'machine',
+          batch: { machineId: 'machine' },
         }),
         skip: 2,
         take: 2,

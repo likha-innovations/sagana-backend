@@ -54,13 +54,16 @@ export class BatchesService {
     @Optional() private readonly mqttService?: MqttService,
   ) {}
 
-  private async notifyBatchState(macAddress: string | undefined, active: boolean) {
+  private async notifyBatchState(
+    macAddress: string | undefined,
+    active: boolean,
+  ) {
     if (!this.mqttService || !macAddress) return;
     try {
-      await this.mqttService.publish(
-        `sagana/devices/${macAddress}/commands`,
-        { action: 'BATCH_STATE', payload: { active } },
-      );
+      await this.mqttService.publish(`sagana/devices/${macAddress}/commands`, {
+        action: 'BATCH_STATE',
+        payload: { active },
+      });
     } catch {
       // Non-fatal: reconnect sync will reconcile BATCH_STATE when device comes online
     }
@@ -202,7 +205,7 @@ export class BatchesService {
       this.prisma.sensor.findMany({ where: { machineId: machine.id } }),
       this.prisma.sensorReading.findMany({
         where: {
-          machineId: machine.id,
+          batch: { machineId: machine.id },
           ...(batch ? { batchId: batch.id } : {}),
           recordedAt: { gte: start, lte: end },
         },
