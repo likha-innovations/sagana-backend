@@ -10,9 +10,7 @@ function asNumber(value: unknown): number | null {
 }
 
 function averageNumbers(values: unknown[]): number | null {
-  const nums = values
-    .map(asNumber)
-    .filter((n): n is number => n !== null);
+  const nums = values.map(asNumber).filter((n): n is number => n !== null);
   if (nums.length === 0) return null;
   const sum = nums.reduce((acc, n) => acc + n, 0);
   return Math.round((sum / nums.length) * 10) / 10;
@@ -24,7 +22,9 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-export function extractSensorMetrics(rawPayload: unknown): ExtractedSensorMetrics {
+export function extractSensorMetrics(
+  rawPayload: unknown,
+): ExtractedSensorMetrics {
   const payload = asRecord(rawPayload);
   if (!payload) {
     return { temperature: null, moisture: null, oxygen: null, co2: null };
@@ -47,9 +47,7 @@ export function extractSensorMetrics(rawPayload: unknown): ExtractedSensorMetric
   const oxygen = asNumber(payload.oxygen) ?? asNumber(payload.o2);
 
   const co2 =
-    asNumber(payload.co2) ??
-    asNumber(scd41?.co2) ??
-    asNumber(scd41?.co2_ppm);
+    asNumber(payload.co2) ?? asNumber(scd41?.co2) ?? asNumber(scd41?.co2_ppm);
 
   return { temperature, moisture, oxygen, co2 };
 }
