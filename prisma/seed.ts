@@ -117,10 +117,11 @@ function generatePhaseAwareReadings({
     batchId: string;
     recordedAt: Date;
     payload: {
-      temperature: number;
-      moisture: number;
-      oxygen: number;
-      co2: number;
+      bme280: { temp: number; humidity: number; pressure: number };
+      ds18b20: { probe1: number; probe2: number; probe3: number };
+      scd41: { co2: number; co2_ppm: number; valid: boolean };
+      o2: number;
+      moisture: { sensor1: number; sensor2: number };
     };
   }[] = [];
 
@@ -175,7 +176,7 @@ function generatePhaseAwareReadings({
     const isLatest = i === timestamps.length - 1;
     const targets = getPhaseTargets(timestamp);
 
-    const payload = {
+    const flat = {
       temperature: 0,
       moisture: 0,
       oxygen: 0,
@@ -195,15 +196,37 @@ function generatePhaseAwareReadings({
         val = parseFloat((targetRange.min + span * 0.5 + variance).toFixed(1));
       }
 
-      payload[typeKey] = val;
+      flat[typeKey] = val;
     }
 
+    const round1 = (n: number) => parseFloat(n.toFixed(1));
     readings.push({
       machineId,
       macAddress,
       batchId,
       recordedAt: timestamp,
-      payload,
+      payload: {
+        bme280: {
+          temp: round1(flat.temperature - 8.5),
+          humidity: round1(Math.min(95, flat.moisture + 8.0)),
+          pressure: 1013.25,
+        },
+        ds18b20: {
+          probe1: flat.temperature,
+          probe2: round1(flat.temperature + 0.4),
+          probe3: round1(flat.temperature - 0.4),
+        },
+        scd41: {
+          co2: Math.round(flat.co2),
+          co2_ppm: Math.round(flat.co2),
+          valid: true,
+        },
+        o2: flat.oxygen,
+        moisture: {
+          sensor1: flat.moisture,
+          sensor2: flat.moisture,
+        },
+      },
     });
   }
 

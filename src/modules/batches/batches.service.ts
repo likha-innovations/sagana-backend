@@ -3,14 +3,16 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
+import { MqttService } from '../../infrastructure/mqtt/mqtt.service';
 import { extractSensorMetrics } from '../telemetry/sensor-payload.util';
 
 const include = {
-  machine: { select: { name: true } },
+  machine: { select: { name: true, macAddress: true } },
   feedstocks: { include: { feedstock: true } },
   compostingPhases: { orderBy: { timestamp: 'asc' as const } },
 };
@@ -47,7 +49,22 @@ function present(batch: Batch) {
 
 @Injectable()
 export class BatchesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly mqttService?: MqttService,
+  ) {}
+
+  private async notifyBatchState(macAddress: string | undefined, active: boolean) {
+    if (!this.mqttService || !macAddress) return;
+    try {
+      await this.mqttService.publish(
+        `sagana/devices/${macAddress}/commands`,
+        { action: 'BATCH_STATE', payload: { active } },
+      );
+    } catch {
+      // Non-fatal: reconnect sync will reconcile BATCH_STATE when device comes online
+    }
+  }
 
   private async barangay(userId: string) {
     const user = await this.prisma.user.findUnique({
@@ -140,12 +157,13 @@ export class BatchesService {
         include,
       });
     });
+    await this.notifyBatchState(result.machine.macAddress, true);
     return present(result);
   }
 
   async finish(userId: string, id: string, finalWeight?: number) {
     const batch = await this.find(userId, id);
-    return this.prisma.$transaction(async (tx) => {
+    const completed = await this.prisma.$transaction(async (tx) => {
       const now = new Date();
       const updated = await tx.compostBatch.updateMany({
         where: { id: batch.id, status: 'active', completionDate: null },
@@ -161,8 +179,10 @@ export class BatchesService {
         where: { id },
         include,
       });
-      return present(result);
+      return result;
     });
+    await this.notifyBatchState(completed.machine.macAddress, false);
+    return present(completed);
   }
 
   async history(

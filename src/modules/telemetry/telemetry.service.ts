@@ -50,6 +50,11 @@ export class TelemetryService implements OnModuleInit {
             barangayId: true,
             status: true,
             configuration: true,
+            batches: {
+              where: { status: 'active' },
+              select: { id: true },
+              take: 1,
+            },
           },
         });
 
@@ -101,6 +106,15 @@ export class TelemetryService implements OnModuleInit {
           this.logger.log(
             `📡 [Device Twin] Pushed AERATION_CONFIG to ${macAddress} on reconnect`,
             TelemetryService.name,
+          );
+        }
+
+        // Device Twin: sync active batch state so firmware only publishes telemetry when composting
+        if (isOnline) {
+          const hasActiveBatch = (machine.batches?.length ?? 0) > 0;
+          await this.mqttService.publish(
+            `sagana/devices/${macAddress}/commands`,
+            { action: 'BATCH_STATE', payload: { active: hasActiveBatch } },
           );
         }
 
@@ -416,14 +430,16 @@ export class TelemetryService implements OnModuleInit {
       });
 
       const activeBatch = machine.batches?.[0];
-      await this.prisma.sensorReading.create({
-        data: {
-          machineId: machine.id,
-          batchId: activeBatch?.id ?? null,
-          macAddress,
-          payload: parsedData as Prisma.InputJsonObject,
-        },
-      });
+      if (activeBatch) {
+        await this.prisma.sensorReading.create({
+          data: {
+            machineId: machine.id,
+            batchId: activeBatch.id,
+            macAddress,
+            payload: parsedData as Prisma.InputJsonObject,
+          },
+        });
+      }
 
       const enrichedPayload = {
         machineId: machine.id,
