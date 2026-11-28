@@ -110,7 +110,7 @@ function generatePhaseAwareReadings({
     payload: {
       bme280: { temp: number; humidity: number; pressure: number };
       ds18b20: { probe1: number; probe2: number; probe3: number };
-      scd41: { co2: number; co2_ppm: number; valid: boolean };
+      scd41: { co2: number; co2_ppm: number };
       o2: number;
       moisture: { sensor1: number; sensor2: number };
     };
@@ -208,7 +208,6 @@ function generatePhaseAwareReadings({
         scd41: {
           co2: Math.round(flat.co2),
           co2_ppm: Math.round(flat.co2),
-          valid: true,
         },
         o2: flat.oxygen,
         moisture: {
