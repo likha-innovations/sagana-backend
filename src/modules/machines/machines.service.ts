@@ -211,7 +211,7 @@ export class MachinesService {
         data: {
           ...(trimmedName ? { name: trimmedName } : {}),
           wifiSsid: dto.wifiSsid,
-          status: 'active',
+          status: 'offline',
           removedAt: null,
         },
       });
@@ -243,7 +243,7 @@ export class MachinesService {
         macAddress: dto.macAddress,
         name: trimmedName || defaultName,
         wifiSsid: dto.wifiSsid,
-        status: 'active',
+        status: 'offline',
       },
     });
 
