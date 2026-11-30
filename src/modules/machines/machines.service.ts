@@ -151,6 +151,13 @@ export class MachinesService {
       data: { removedAt: new Date(), status: 'inactive' },
     });
 
+    if (this.mqttService) {
+      await this.mqttService.publish(
+        `sagana/devices/${machine.macAddress}/commands`,
+        { action: 'FACTORY_RESET' },
+      );
+    }
+
     if (this.telemetryGateway) {
       this.telemetryGateway.broadcastMachineRemoved({
         machineId: machine.id,

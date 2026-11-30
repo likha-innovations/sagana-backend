@@ -5,10 +5,7 @@ import { MqttService } from '../../infrastructure/mqtt/mqtt.service';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { TelemetryGateway } from './telemetry.gateway';
 import { PublishCommandDto } from './dto/publish-command.dto';
-import {
-  pickLiveStatePayload,
-  pickSensorPayload,
-} from './sensor-payload.util';
+import { pickLiveStatePayload, pickSensorPayload } from './sensor-payload.util';
 
 // Topic patterns
 const TELEMETRY_TOPIC_REGEX = /^sagana\/devices\/([^/]+)\/telemetry$/;
@@ -53,6 +50,7 @@ export class TelemetryService implements OnModuleInit {
             name: true,
             barangayId: true,
             status: true,
+            removedAt: true,
             configuration: true,
             batches: {
               where: { status: 'active' },
@@ -62,9 +60,15 @@ export class TelemetryService implements OnModuleInit {
           },
         });
 
-        if (!machine) {
+        if (!machine || machine.removedAt) {
+          if (machine?.removedAt && statusData.status === 'online') {
+            await this.mqttService.publish(
+              `sagana/devices/${macAddress}/commands`,
+              { action: 'FACTORY_RESET' },
+            );
+          }
           this.logger.warn(
-            `Received status from unknown MAC: ${macAddress}. Ignoring.`,
+            `Received status from ${machine?.removedAt ? 'removed' : 'unknown'} MAC: ${macAddress}. Ignoring.`,
             TelemetryService.name,
           );
           return;
@@ -213,9 +217,9 @@ export class TelemetryService implements OnModuleInit {
           },
         });
 
-        if (!machine) {
+        if (!machine || machine.removedAt) {
           this.logger.warn(
-            `Received event from unknown MAC: ${macAddress}. Ignoring.`,
+            `Received event from ${machine?.removedAt ? 'removed' : 'unknown'} MAC: ${macAddress}. Ignoring.`,
             TelemetryService.name,
           );
           return;
@@ -411,6 +415,7 @@ export class TelemetryService implements OnModuleInit {
           id: true,
           name: true,
           barangayId: true,
+          removedAt: true,
           batches: {
             where: { status: 'active' },
             select: { id: true },
@@ -419,9 +424,15 @@ export class TelemetryService implements OnModuleInit {
         },
       });
 
-      if (!machine) {
+      if (!machine || machine.removedAt) {
+        if (machine?.removedAt) {
+          await this.mqttService.publish(
+            `sagana/devices/${macAddress}/commands`,
+            { action: 'FACTORY_RESET' },
+          );
+        }
         this.logger.warn(
-          `Received telemetry from unknown MAC: ${macAddress}. Ignoring.`,
+          `Received telemetry from ${machine?.removedAt ? 'removed' : 'unknown'} MAC: ${macAddress}. Ignoring.`,
           TelemetryService.name,
         );
         return;
