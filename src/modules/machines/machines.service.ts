@@ -146,6 +146,16 @@ export class MachinesService {
   async remove(userId: string, id: string) {
     const machine = await this.findOne(userId, id);
 
+    const activeBatch = await this.prisma.compostBatch.findFirst({
+      where: { machineId: machine.id, status: 'active' },
+      select: { id: true },
+    });
+    if (activeBatch) {
+      throw new ConflictException(
+        'This machine has an active compost batch. Collect or reject it before removing this machine.',
+      );
+    }
+
     const removed = await this.prisma.machine.update({
       where: { id: machine.id },
       data: { removedAt: new Date(), status: 'inactive' },
