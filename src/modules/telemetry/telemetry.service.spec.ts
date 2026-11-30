@@ -22,6 +22,9 @@ describe('TelemetryService', () => {
 
     const prismaMock: any = {
       $queryRaw: jest.fn(),
+      user: {
+        findUnique: jest.fn(),
+      },
       machine: {
         findUnique: jest.fn(),
         update: jest.fn(),
@@ -86,11 +89,23 @@ describe('TelemetryService', () => {
     expect(mqttService.onMessage).toHaveBeenCalled();
   });
 
-  it('should publish a command to a device topic', async () => {
-    const result = await service.sendCommandToDevice('AA:BB:CC:DD:EE:FF', {
-      action: 'calibrate',
-      payload: { offset: 0.5 },
+  it('should publish a command to a device topic in caller barangay', async () => {
+    const prisma = (service as any).prisma;
+    prisma.user.findUnique.mockResolvedValue({ barangayId: 'brgy_1' });
+    prisma.machine.findUnique.mockResolvedValue({
+      id: 'machine_1',
+      barangayId: 'brgy_1',
+      removedAt: null,
     });
+
+    const result = await service.sendCommandToDevice(
+      'user_1',
+      'AA:BB:CC:DD:EE:FF',
+      {
+        action: 'calibrate',
+        payload: { offset: 0.5 },
+      },
+    );
 
     expect(mqttService.publish).toHaveBeenCalledWith(
       'sagana/devices/AA:BB:CC:DD:EE:FF/commands',
@@ -98,6 +113,40 @@ describe('TelemetryService', () => {
     );
     expect(result.success).toBe(true);
     expect(result.macAddress).toBe('AA:BB:CC:DD:EE:FF');
+  });
+
+  it('should reject sendCommandToDevice for a machine in another barangay', async () => {
+    const prisma = (service as any).prisma;
+    prisma.user.findUnique.mockResolvedValue({ barangayId: 'brgy_1' });
+    prisma.machine.findUnique.mockResolvedValue({
+      id: 'machine_2',
+      barangayId: 'brgy_2',
+      removedAt: null,
+    });
+
+    await expect(
+      service.sendCommandToDevice('user_1', 'AA:BB:CC:DD:EE:FF', {
+        action: 'restart',
+      }),
+    ).rejects.toThrow('You do not have permission to control this machine.');
+    expect(mqttService.publish).not.toHaveBeenCalled();
+  });
+
+  it('should reject sendCommandToDevice for a removed or missing machine', async () => {
+    const prisma = (service as any).prisma;
+    prisma.user.findUnique.mockResolvedValue({ barangayId: 'brgy_1' });
+    prisma.machine.findUnique.mockResolvedValue({
+      id: 'machine_1',
+      barangayId: 'brgy_1',
+      removedAt: new Date(),
+    });
+
+    await expect(
+      service.sendCommandToDevice('user_1', 'AA:BB:CC:DD:EE:FF', {
+        action: 'restart',
+      }),
+    ).rejects.toThrow('Machine not found');
+    expect(mqttService.publish).not.toHaveBeenCalled();
   });
 
   it('should split incoming telemetry into sensors-only sensorReading and machine.liveState', async () => {
@@ -286,6 +335,12 @@ describe('TelemetryService', () => {
 
   it('should atomically persist Device Twin configuration on AERATION_CONFIG command', async () => {
     const prisma = (service as any).prisma;
+    prisma.user.findUnique.mockResolvedValue({ barangayId: 'brgy_1' });
+    prisma.machine.findUnique.mockResolvedValue({
+      id: 'machine_1',
+      barangayId: 'brgy_1',
+      removedAt: null,
+    });
     prisma.$queryRaw.mockResolvedValue([
       { id: 'machine_1', configuration: { initial: true } },
     ]);
@@ -294,7 +349,7 @@ describe('TelemetryService', () => {
       barangayId: 'brgy_1',
     });
 
-    await service.sendCommandToDevice('AA:BB:CC:DD:EE:FF', {
+    await service.sendCommandToDevice('user_1', 'AA:BB:CC:DD:EE:FF', {
       action: 'AERATION_CONFIG',
       payload: { mode: 'custom', onMinutes: 5, offMinutes: 15 },
     });

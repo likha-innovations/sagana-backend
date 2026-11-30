@@ -1,6 +1,7 @@
 import { Controller, Post, Body, Param } from '@nestjs/common';
 import { TelemetryService } from './telemetry.service';
 import { PublishCommandDto } from './dto/publish-command.dto';
+import { CurrentUserId } from '../../core/decorators/current-user.decorator';
 import {
   ApiTags,
   ApiBearerAuth,
@@ -22,7 +23,7 @@ export class TelemetryController {
   @ApiOperation({
     summary: '[Shared] Send a device command',
     description:
-      'Publishes the supplied action and optional payload to the MQTT command topic. Success indicates dispatch to the broker, not confirmation from the device. AERATION_CONFIG also persists the configuration; persistence failure is reported even if the command was dispatched. Any valid Clerk token can call this endpoint; it does not check device ownership or barangay.',
+      'Publishes the supplied action and optional payload to the MQTT command topic for a non-removed machine in the caller’s barangay. Success indicates dispatch to the broker, not confirmation from the device. AERATION_CONFIG also persists the configuration.',
   })
   @ApiBody({
     type: PublishCommandDto,
@@ -52,10 +53,17 @@ export class TelemetryController {
     'Authentication required.',
     'Authentication token missing',
   )
+  @ApiErrorExample(
+    403,
+    'Caller does not belong to the machine barangay.',
+    'You do not have permission to control this machine.',
+  )
+  @ApiErrorExample(404, 'Machine not found.', 'Machine not found')
   sendCommand(
+    @CurrentUserId() userId: string,
     @Param('deviceId') deviceId: string,
     @Body() command: PublishCommandDto,
   ) {
-    return this.telemetryService.sendCommandToDevice(deviceId, command);
+    return this.telemetryService.sendCommandToDevice(userId, deviceId, command);
   }
 }

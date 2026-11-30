@@ -1,4 +1,9 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { LoggerService } from '../../core/logger/logger.service';
 import { MqttService } from '../../infrastructure/mqtt/mqtt.service';
@@ -518,7 +523,37 @@ export class TelemetryService implements OnModuleInit {
     }
   }
 
-  async sendCommandToDevice(macAddress: string, command: PublishCommandDto) {
+  async sendCommandToDevice(
+    userId: string,
+    macAddress: string,
+    command: PublishCommandDto,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { barangayId: true },
+    });
+
+    if (!user?.barangayId) {
+      throw new ForbiddenException(
+        'User is not associated with a barangay. Contact your administrator.',
+      );
+    }
+
+    const machine = await this.prisma.machine.findUnique({
+      where: { macAddress },
+      select: { id: true, barangayId: true, removedAt: true },
+    });
+
+    if (!machine || machine.removedAt) {
+      throw new NotFoundException('Machine not found');
+    }
+
+    if (machine.barangayId !== user.barangayId) {
+      throw new ForbiddenException(
+        'You do not have permission to control this machine.',
+      );
+    }
+
     const topic = `sagana/devices/${macAddress}/commands`;
     await this.mqttService.publish(topic, command);
 
