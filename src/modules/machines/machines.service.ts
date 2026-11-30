@@ -189,6 +189,8 @@ export class MachinesService {
       where: { macAddress: dto.macAddress },
     });
 
+    const trimmedName = dto.name?.trim();
+
     if (existing) {
       if (existing.barangayId !== user.barangayId) {
         throw new ConflictException(
@@ -196,11 +198,11 @@ export class MachinesService {
         );
       }
 
-      // Same barangay: device was re-provisioned (NVS wiped), restore credentials
+      // Same barangay: device was re-provisioned (NVS wiped), keep old name unless provided
       const machine = await this.prisma.machine.update({
         where: { macAddress: dto.macAddress },
         data: {
-          name: dto.name,
+          ...(trimmedName ? { name: trimmedName } : {}),
           wifiSsid: dto.wifiSsid,
           status: 'active',
           removedAt: null,
@@ -226,12 +228,13 @@ export class MachinesService {
       return machine;
     }
 
-    // 3. Create the machine
+    // 3. Create the machine (fallback to MAC-derived name when registered before naming step)
+    const defaultName = `SAGANA-${dto.macAddress.replace(/:/g, '').slice(-4).toUpperCase()}`;
     const machine = await this.prisma.machine.create({
       data: {
         barangayId: user.barangayId,
         macAddress: dto.macAddress,
-        name: dto.name,
+        name: trimmedName || defaultName,
         wifiSsid: dto.wifiSsid,
         status: 'active',
       },

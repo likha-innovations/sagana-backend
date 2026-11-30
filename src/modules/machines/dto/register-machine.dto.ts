@@ -4,8 +4,10 @@ import { z } from 'zod/v4';
 export const RegisterMachineSchema = z.object({
   name: z
     .string()
+    .trim()
     .min(1, 'Name is required')
-    .max(30, 'Name must be 30 characters or fewer'),
+    .max(30, 'Name must be 30 characters or fewer')
+    .optional(),
   macAddress: z
     .string()
     .min(1, 'Device identifier is required')
