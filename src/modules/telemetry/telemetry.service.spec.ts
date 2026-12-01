@@ -259,6 +259,49 @@ describe('TelemetryService', () => {
     nowSpy.mockRestore();
   });
 
+  it('should flush anomalies immediately and pending snapshots on module destroy', async () => {
+    const prisma = (service as any).prisma;
+    prisma.machine.findUnique.mockResolvedValue({
+      id: 'machine_1',
+      name: 'Composter 1',
+      barangayId: 'brgy_1',
+      batches: [{ id: 'batch_1', status: 'active' }],
+    });
+    gateway.broadcastNotification = jest.fn();
+
+    const nowSpy = jest.spyOn(Date, 'now');
+    const t0 = 1_700_000_000_000;
+
+    // t = 0: initial cold path save
+    nowSpy.mockReturnValue(t0);
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry',
+      Buffer.from(JSON.stringify({ o2: 18.0 })),
+    );
+    expect(prisma.sensorReading.create).toHaveBeenCalledTimes(1);
+
+    // t = 20s: anomaly (>75°C) flushes immediately even inside 15-min window
+    nowSpy.mockReturnValue(t0 + 20_000);
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry',
+      Buffer.from(JSON.stringify({ temperature: 78.5 })),
+    );
+    expect(prisma.sensorReading.create).toHaveBeenCalledTimes(2);
+
+    // t = 40s: normal reading buffered as pending, flushed onModuleDestroy
+    nowSpy.mockReturnValue(t0 + 40_000);
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry',
+      Buffer.from(JSON.stringify({ o2: 17.2 })),
+    );
+    expect(prisma.sensorReading.create).toHaveBeenCalledTimes(2);
+
+    await service.onModuleDestroy();
+    expect(prisma.sensorReading.create).toHaveBeenCalledTimes(3);
+
+    nowSpy.mockRestore();
+  });
+
   it('should ingest discrete automation events and broadcast them', async () => {
     const prisma = (service as any).prisma;
     prisma.machine.findUnique.mockResolvedValue({

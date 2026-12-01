@@ -50,6 +50,7 @@ describe('Machine read access', () => {
     notification: {
       findMany: jest.fn().mockResolvedValue([]),
       findFirst: jest.fn().mockResolvedValue(null),
+      count: jest.fn().mockResolvedValue(0),
     },
   };
 
@@ -350,6 +351,44 @@ describe('Machine read access', () => {
           take: 10,
         }),
       );
+    });
+
+    it('filters by batchId and returns pagination metadata headers', async () => {
+      prisma.user.findUnique.mockResolvedValue({ barangayId: 'brgy_176' });
+      prisma.notification.findMany.mockResolvedValue([
+        {
+          id: 'log_2',
+          machineId: 'neo2',
+          batchId: 'CB2611K9P2M4',
+          type: 'automation',
+          message: 'Blower on',
+          metadata: { eventType: 'blower_on' },
+          createdAt: new Date('2026-11-12T14:00:00.000Z'),
+        },
+      ]);
+      prisma.notification.count.mockResolvedValue(5);
+
+      const response = await request(app.getHttpServer())
+        .get(
+          '/machines/neo2/automation-logs?batchId=CB2611K9P2M4&offset=0&limit=1',
+        )
+        .auth('valid', { type: 'bearer' })
+        .expect(200);
+
+      expect(prisma.notification.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            machineId: 'neo2',
+            type: 'automation',
+            batchId: 'CB2611K9P2M4',
+          }),
+          skip: 0,
+          take: 1,
+        }),
+      );
+      expect(response.headers['x-total-count']).toBe('5');
+      expect(response.headers['x-has-more']).toBe('true');
+      expect(response.headers['x-next-offset']).toBe('1');
     });
   });
 });

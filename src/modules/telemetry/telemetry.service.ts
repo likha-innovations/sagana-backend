@@ -2,6 +2,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  OnModuleDestroy,
   OnModuleInit,
   Optional,
 } from '@nestjs/common';
@@ -24,9 +25,13 @@ const DEFAULT_HOT_PATH_INTERVAL_MS = 60_000;
 const DEFAULT_COLD_PATH_INTERVAL_MS = 900_000;
 
 @Injectable()
-export class TelemetryService implements OnModuleInit {
+export class TelemetryService implements OnModuleInit, OnModuleDestroy {
   private readonly lastHotPathByMachineId = new Map<string, number>();
   private readonly lastColdPathByBatchId = new Map<string, number>();
+  private readonly pendingSnapshotByBatchId = new Map<
+    string,
+    Prisma.InputJsonObject
+  >();
 
   constructor(
     private readonly mqttService: MqttService,
@@ -85,6 +90,29 @@ export class TelemetryService implements OnModuleInit {
     this.mqttService.onMessage((topic, payload) => {
       void this.handleIncomingMqttMessage(topic, payload);
     });
+  }
+
+  async onModuleDestroy() {
+    const pending = Array.from(this.pendingSnapshotByBatchId.entries());
+    this.pendingSnapshotByBatchId.clear();
+    for (const [batchId, payload] of pending) {
+      try {
+        await createWithUniqueIdRetry(() =>
+          this.prisma.sensorReading.create({
+            data: {
+              id: generateId('RD'),
+              batchId,
+              payload,
+            },
+          }),
+        );
+      } catch (err) {
+        this.logger.warn(
+          `Failed to flush pending telemetry for batch=${batchId}: ${err instanceof Error ? err.message : err}`,
+          TelemetryService.name,
+        );
+      }
+    }
   }
 
   async handleIncomingMqttMessage(topic: string, payload: Buffer) {
@@ -510,21 +538,34 @@ export class TelemetryService implements OnModuleInit {
       const now = Date.now();
       const runHotPath = this.shouldRunHotPath(machine.id, now);
       const activeBatch = machine.batches?.[0];
+      const temp =
+        typeof parsedData.temperature === 'number'
+          ? parsedData.temperature
+          : null;
+      const isAnomaly = temp !== null && temp > 75;
       const runColdPath = activeBatch
-        ? await this.shouldSaveColdPath(activeBatch.id, now)
+        ? isAnomaly || (await this.shouldSaveColdPath(activeBatch.id, now))
         : false;
 
-      if (runColdPath && activeBatch) {
-        await createWithUniqueIdRetry(() =>
-          this.prisma.sensorReading.create({
-            data: {
-              id: generateId('RD'),
-              batchId: activeBatch.id,
-              payload: pickSensorPayload(parsedData) as Prisma.InputJsonObject,
-            },
-          }),
-        );
-        this.lastColdPathByBatchId.set(activeBatch.id, now);
+      if (activeBatch) {
+        const sensorPayload = pickSensorPayload(
+          parsedData,
+        ) as Prisma.InputJsonObject;
+        if (runColdPath) {
+          await createWithUniqueIdRetry(() =>
+            this.prisma.sensorReading.create({
+              data: {
+                id: generateId('RD'),
+                batchId: activeBatch.id,
+                payload: sensorPayload,
+              },
+            }),
+          );
+          this.lastColdPathByBatchId.set(activeBatch.id, now);
+          this.pendingSnapshotByBatchId.delete(activeBatch.id);
+        } else {
+          this.pendingSnapshotByBatchId.set(activeBatch.id, sensorPayload);
+        }
       }
 
       if (runHotPath || runColdPath) {
@@ -560,11 +601,7 @@ export class TelemetryService implements OnModuleInit {
       }
 
       // Trigger critical sensor notification if temperature exceeds safety threshold (75°C)
-      const temp =
-        typeof parsedData.temperature === 'number'
-          ? parsedData.temperature
-          : null;
-      if (temp !== null && temp > 75 && machine.barangayId) {
+      if (isAnomaly && machine.barangayId) {
         const notif = await createWithUniqueIdRetry(() =>
           this.prisma.notification.create({
             data: {

@@ -297,6 +297,7 @@ export class MachinesService {
     const where: Prisma.NotificationWhereInput = {
       machineId,
       type: 'automation',
+      ...(query.batchId ? { batchId: query.batchId } : {}),
     };
 
     const dates: { gte?: Date; lte?: Date } = {};
@@ -410,6 +411,88 @@ export class MachinesService {
     });
   }
 
+  async getAutomationLogsPage(
+    userId: string,
+    machineId: string,
+    query: AutomationLogsQueryDto,
+  ) {
+    const items = await this.getAutomationLogs(userId, machineId, query);
+    const where: Prisma.NotificationWhereInput = {
+      machineId,
+      type: 'automation',
+      ...(query.batchId ? { batchId: query.batchId } : {}),
+    };
+    const dates: { gte?: Date; lte?: Date } = {};
+    if (query.startDate) dates.gte = new Date(query.startDate);
+    if (query.endDate) {
+      dates.lte = query.endDate.includes('T')
+        ? new Date(query.endDate)
+        : new Date(`${query.endDate}T23:59:59.999Z`);
+    }
+    if (dates.gte || dates.lte) where.createdAt = dates;
+
+    const isBlowerFilter =
+      query.type === 'blower_on' || query.type === 'blower_off';
+    if (query.type && !isBlowerFilter) {
+      const aliases = getEventTypeAliases(query.type);
+      where.OR = aliases.map((alias) => ({
+        metadata: {
+          path: ['eventType'],
+          equals: alias,
+        },
+      }));
+    }
+
+    let total: number;
+    if (isBlowerFilter) {
+      const countRows = await this.countBlowerLogs(machineId, query, dates);
+      total = Number(countRows[0]?.count ?? items.length);
+    } else {
+      total = await this.prisma.notification.count({ where });
+    }
+
+    const nextOffset = query.offset + items.length;
+    const hasMore = nextOffset < total;
+    return {
+      items,
+      total,
+      hasMore,
+      nextOffset: hasMore ? nextOffset : null,
+    };
+  }
+
+  private countBlowerLogs(
+    machineId: string,
+    query: AutomationLogsQueryDto,
+    dates: { gte?: Date; lte?: Date },
+  ) {
+    const off = query.type === 'blower_off';
+    const legacyOff = Prisma.sql`
+      COALESCE(metadata->'speed' = '0'::jsonb, false)
+      OR COALESCE(
+        jsonb_typeof(metadata->'state') = 'string'
+        AND metadata->>'state' ~* '(off|idle)',
+        false
+      )
+    `;
+    return this.prisma.$queryRaw<{ count: bigint }[]>`
+      SELECT COUNT(*) AS count
+      FROM notifications
+      WHERE machine_id = ${machineId} AND type = 'automation'
+        ${query.batchId ? Prisma.sql`AND batch_id = ${query.batchId}` : Prisma.empty}
+        ${dates.gte ? Prisma.sql`AND created_at >= ${dates.gte}` : Prisma.empty}
+        ${dates.lte ? Prisma.sql`AND created_at <= ${dates.lte}` : Prisma.empty}
+        AND (
+          metadata->>'eventType' = ${query.type}
+          ${off ? Prisma.sql`OR metadata->>'eventType' = 'blower_cycle_rest'` : Prisma.empty}
+          OR (
+            metadata->>'eventType' IN ('aeration_state_change', 'blower_cycle_on')
+            AND ${off ? legacyOff : Prisma.sql`NOT (${legacyOff})`}
+          )
+        )
+    `;
+  }
+
   private findBlowerLogs(
     machineId: string,
     query: AutomationLogsQueryDto,
@@ -443,6 +526,7 @@ export class MachinesService {
              created_at AS "createdAt"
       FROM notifications
       WHERE machine_id = ${machineId} AND type = 'automation'
+        ${query.batchId ? Prisma.sql`AND batch_id = ${query.batchId}` : Prisma.empty}
         ${dates.gte ? Prisma.sql`AND created_at >= ${dates.gte}` : Prisma.empty}
         ${dates.lte ? Prisma.sql`AND created_at <= ${dates.lte}` : Prisma.empty}
         AND (
