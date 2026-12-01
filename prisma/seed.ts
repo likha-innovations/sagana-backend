@@ -317,7 +317,7 @@ async function main() {
   // 4. Canonical Machine Definitions
   const CANONICAL_MACHINES = [
     {
-      id: 'M2SGN4A1',
+      id: 'MSGN2A7',
       macAddress: '00:1A:79:CB:01:01',
       name: 'SAGANA-1 (Active Composting)',
       status: 'active',
@@ -325,7 +325,7 @@ async function main() {
       lastSeen: new Date(Date.now() - 2 * 60 * 1000), // 2 mins ago
     },
     {
-      id: 'M5SGN8C5',
+      id: 'MSGN5C8',
       macAddress: '00:1A:79:CB:01:05',
       name: 'SAGANA-5 (Harvest Ready)',
       status: 'active',
@@ -333,7 +333,7 @@ async function main() {
       lastSeen: new Date(Date.now() - 15 * 60 * 1000), // 15 mins ago
     },
     {
-      id: 'M3SGN6D2',
+      id: 'MSGN3D6',
       macAddress: '00:1A:79:CB:01:02',
       name: 'SAGANA-2 (Vacant / Idle)',
       status: 'active',
@@ -341,7 +341,7 @@ async function main() {
       lastSeen: new Date(Date.now() - 10 * 60 * 1000), // 10 mins ago
     },
     {
-      id: 'M4SGN9F4',
+      id: 'MSGN4F9',
       macAddress: '00:1A:79:CB:01:04',
       name: 'SAGANA-4 (Offline / Outdated)',
       status: 'offline',
