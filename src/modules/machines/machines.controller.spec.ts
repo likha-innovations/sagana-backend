@@ -128,6 +128,11 @@ describe('Machine read access', () => {
         moisture: 62.1,
         oxygen: 15.3,
         co2: 680,
+        details: {
+          temperature: { left: null, middle: null, right: null },
+          ambient: { temperature: null, humidity: null },
+          moisture: { left: null, right: null },
+        },
         updatedAt: recordedAt.toISOString(),
       },
     });

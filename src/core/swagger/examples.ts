@@ -23,11 +23,11 @@ export const ApiErrorExample = (
     },
   });
 
-export const barangayExample = { id: 'barangay123', name: 'Sample Barangay' };
+export const barangayExample = { id: 'BRG4K9P2M', name: 'Sample Barangay' };
 
 export const profileExample = {
-  id: 'user123',
-  barangayId: 'barangay123',
+  id: 'user_2bX9K4M2P7Q1',
+  barangayId: 'BRG4K9P2M',
   fullName: 'Juan Dela Cruz',
   birthday: null,
   email: 'juan@example.com',
@@ -39,8 +39,8 @@ export const profileExample = {
 };
 
 export const machineExample = {
-  id: 'machine123',
-  barangayId: 'barangay123',
+  id: 'M7K9P2X',
+  barangayId: 'BRG4K9P2M',
   macAddress: 'AA:BB:CC:DD:EE:FF',
   name: 'Composter 1',
   status: 'active',

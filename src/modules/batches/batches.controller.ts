@@ -16,10 +16,9 @@ import { FinishBatchDto } from './dto/finish-batch.dto';
 import { BatchHistoryQueryDto } from './dto/batch-history-query.dto';
 
 const batchExample = {
-  id: 'batch123',
-  machineId: 'machine123',
-  userId: 'user123',
-  batchCode: 'BATCH-123e4567-e89b-42d3-a456-426614174000',
+  id: 'CB2611K9P2M4',
+  machineId: 'M7K9P2X',
+  userId: 'user_2bX9K4M2P7Q1',
   status: 'completed',
   startDate: '2026-10-01T00:00:00.000Z',
   completionDate: '2026-10-10T00:00:00.000Z',
@@ -28,8 +27,8 @@ const batchExample = {
   finalWeight: 14.2,
   feedstocks: [
     {
-      id: 'item123',
-      feedstockId: 'feedstock123',
+      id: 'BF2Q7W4E',
+      feedstockId: 'FS6R9T2V',
       name: 'Dry Leaves',
       category: 'brown',
       weightKg: 20,
@@ -40,8 +39,8 @@ const batchExample = {
 const historyExample = {
   sensors: [
     {
-      id: 'sensor123',
-      machineId: 'machine123',
+      id: 'SN4M8Q2R',
+      machineId: 'M7K9P2X',
       sensorType: 'temperature',
       location: 'core',
       unit: '°C',

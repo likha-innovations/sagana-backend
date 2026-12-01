@@ -7,8 +7,12 @@ import {
 import { Prisma, type Notification } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
+import { createWithUniqueIdRetry, generateId } from '../../core/utils/ids';
 import { MqttService } from '../../infrastructure/mqtt/mqtt.service';
-import { extractSensorMetrics } from '../telemetry/sensor-payload.util';
+import {
+  extractSensorDetails,
+  extractSensorMetrics,
+} from '../telemetry/sensor-payload.util';
 import { TelemetryGateway } from '../telemetry/telemetry.gateway';
 import type { RegisterMachineDto } from './dto/register-machine.dto';
 import type { UpdateMachineDto } from './dto/update-machine.dto';
@@ -100,11 +104,13 @@ export class MachinesService {
       }
 
       const values = extractSensorMetrics(reading.payload);
+      const details = extractSensorDetails(reading.payload);
 
       return {
         ...machine,
         latestReadings: {
           ...values,
+          details,
           updatedAt: reading.recordedAt.toISOString(),
         },
       };
@@ -246,16 +252,20 @@ export class MachinesService {
     }
 
     // 3. Create the machine (fallback to MAC-derived name when registered before naming step)
+    const barangayId = user.barangayId;
     const defaultName = `SAGANA-${dto.macAddress.replace(/:/g, '').slice(-4).toUpperCase()}`;
-    const machine = await this.prisma.machine.create({
-      data: {
-        barangayId: user.barangayId,
-        macAddress: dto.macAddress,
-        name: trimmedName || defaultName,
-        wifiSsid: dto.wifiSsid,
-        status: 'offline',
-      },
-    });
+    const machine = await createWithUniqueIdRetry(() =>
+      this.prisma.machine.create({
+        data: {
+          id: generateId('M'),
+          barangayId,
+          macAddress: dto.macAddress,
+          name: trimmedName || defaultName,
+          wifiSsid: dto.wifiSsid,
+          status: 'offline',
+        },
+      }),
+    );
 
     if (this.telemetryGateway) {
       this.telemetryGateway.broadcastMachineAdded({

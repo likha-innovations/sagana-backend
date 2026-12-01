@@ -3,9 +3,12 @@ import {
   Injectable,
   NotFoundException,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { LoggerService } from '../../core/logger/logger.service';
+import { createWithUniqueIdRetry, generateId } from '../../core/utils/ids';
 import { MqttService } from '../../infrastructure/mqtt/mqtt.service';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { TelemetryGateway } from './telemetry.gateway';
@@ -17,14 +20,66 @@ const TELEMETRY_TOPIC_REGEX = /^sagana\/devices\/([^/]+)\/telemetry$/;
 const STATUS_TOPIC_REGEX = /^sagana\/devices\/([^/]+)\/status$/;
 const EVENT_TOPIC_REGEX = /^sagana\/devices\/([^/]+)\/events$/;
 
+const DEFAULT_HOT_PATH_INTERVAL_MS = 60_000;
+const DEFAULT_COLD_PATH_INTERVAL_MS = 900_000;
+
 @Injectable()
 export class TelemetryService implements OnModuleInit {
+  private readonly lastHotPathByMachineId = new Map<string, number>();
+  private readonly lastColdPathByBatchId = new Map<string, number>();
+
   constructor(
     private readonly mqttService: MqttService,
     private readonly prisma: PrismaService,
     private readonly logger: LoggerService,
     private readonly telemetryGateway: TelemetryGateway,
+    @Optional() private readonly configService?: ConfigService,
   ) {}
+
+  private getHotPathIntervalMs(): number {
+    const raw = this.configService?.get<number>(
+      'TELEMETRY_HOT_PATH_INTERVAL_MS',
+    );
+    return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0
+      ? raw
+      : DEFAULT_HOT_PATH_INTERVAL_MS;
+  }
+
+  private getColdPathIntervalMs(): number {
+    const raw = this.configService?.get<number>(
+      'TELEMETRY_COLD_PATH_INTERVAL_MS',
+    );
+    return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0
+      ? raw
+      : DEFAULT_COLD_PATH_INTERVAL_MS;
+  }
+
+  private shouldRunHotPath(machineId: string, now: number): boolean {
+    const intervalMs = this.getHotPathIntervalMs();
+    if (intervalMs === 0) return true;
+    const lastSentAt = this.lastHotPathByMachineId.get(machineId);
+    return lastSentAt === undefined || now - lastSentAt >= intervalMs;
+  }
+
+  private async shouldSaveColdPath(
+    batchId: string,
+    now: number,
+  ): Promise<boolean> {
+    const intervalMs = this.getColdPathIntervalMs();
+    if (intervalMs === 0) return true;
+    let lastSavedAt = this.lastColdPathByBatchId.get(batchId);
+    if (lastSavedAt === undefined) {
+      const latest = await this.prisma.sensorReading.findFirst?.({
+        where: { batchId },
+        orderBy: { recordedAt: 'desc' },
+        select: { recordedAt: true },
+      });
+      if (!latest?.recordedAt) return true;
+      lastSavedAt = latest.recordedAt.getTime();
+      this.lastColdPathByBatchId.set(batchId, lastSavedAt);
+    }
+    return now - lastSavedAt >= intervalMs;
+  }
 
   onModuleInit() {
     this.mqttService.onMessage((topic, payload) => {
@@ -143,17 +198,20 @@ export class TelemetryService implements OnModuleInit {
 
         if (hasTransitioned && machine.barangayId) {
           if (!isOnline) {
-            const notif = await this.prisma.notification.create({
-              data: {
-                barangayId: machine.barangayId,
-                machineId: machine.id,
-                type: 'machine',
-                severity: 'warning',
-                title: `${machine.name || 'Machine'} Offline`,
-                message: `${machine.name || 'Machine'} has disconnected or gone offline.`,
-                metadata: { macAddress, status: machineStatus },
-              },
-            });
+            const notif = await createWithUniqueIdRetry(() =>
+              this.prisma.notification.create({
+                data: {
+                  id: generateId('NT'),
+                  barangayId: machine.barangayId,
+                  machineId: machine.id,
+                  type: 'machine',
+                  severity: 'warning',
+                  title: `${machine.name || 'Machine'} Offline`,
+                  message: `${machine.name || 'Machine'} has disconnected or gone offline.`,
+                  metadata: { macAddress, status: machineStatus },
+                },
+              }),
+            );
             this.telemetryGateway.broadcastNotification(machine.barangayId, {
               id: notif.id,
               barangayId: notif.barangayId,
@@ -170,17 +228,20 @@ export class TelemetryService implements OnModuleInit {
               createdAt: notif.createdAt.toISOString(),
             });
           } else if (previousStatus === 'offline') {
-            const notif = await this.prisma.notification.create({
-              data: {
-                barangayId: machine.barangayId,
-                machineId: machine.id,
-                type: 'machine',
-                severity: 'info',
-                title: `${machine.name || 'Machine'} Back Online`,
-                message: `${machine.name || 'Machine'} has reconnected and resumed telemetry streaming.`,
-                metadata: { macAddress, status: machineStatus },
-              },
-            });
+            const notif = await createWithUniqueIdRetry(() =>
+              this.prisma.notification.create({
+                data: {
+                  id: generateId('NT'),
+                  barangayId: machine.barangayId,
+                  machineId: machine.id,
+                  type: 'machine',
+                  severity: 'info',
+                  title: `${machine.name || 'Machine'} Back Online`,
+                  message: `${machine.name || 'Machine'} has reconnected and resumed telemetry streaming.`,
+                  metadata: { macAddress, status: machineStatus },
+                },
+              }),
+            );
             this.telemetryGateway.broadcastNotification(machine.barangayId, {
               id: notif.id,
               barangayId: notif.barangayId,
@@ -337,22 +398,25 @@ export class TelemetryService implements OnModuleInit {
         } | null = null;
 
         if (machine.barangayId) {
-          notif = await this.prisma.notification.create({
-            data: {
-              barangayId: machine.barangayId,
-              machineId: machine.id,
-              batchId: activeBatch?.id ?? null,
-              type: notifType,
-              severity,
-              title,
-              message: notifMessage,
-              metadata: {
-                ...(metadata as Record<string, unknown>),
-                macAddress,
-                eventType: type,
+          notif = await createWithUniqueIdRetry(() =>
+            this.prisma.notification.create({
+              data: {
+                id: generateId('NT'),
+                barangayId: machine.barangayId,
+                machineId: machine.id,
+                batchId: activeBatch?.id ?? null,
+                type: notifType,
+                severity,
+                title,
+                message: notifMessage,
+                metadata: {
+                  ...(metadata as Record<string, unknown>),
+                  macAddress,
+                  eventType: type,
+                },
               },
-            },
-          });
+            }),
+          );
 
           // Only broadcast to notification bell feed if critical, security/door event, or collection screen reminder
           if (isCritical || isDoorEvent || isCollectionNotice) {
@@ -443,44 +507,57 @@ export class TelemetryService implements OnModuleInit {
         return;
       }
 
-      // Update lastSeen, liveState (doors/actuators/automation), and persist sensors-only reading
-      const liveState = pickLiveStatePayload(parsedData);
-      await this.prisma.machine.update({
-        where: { macAddress },
-        data: {
-          lastSeen: new Date(),
-          status: 'active',
-          ...(liveState
-            ? { liveState: liveState as Prisma.InputJsonObject }
-            : {}),
-        },
-      });
-
+      const now = Date.now();
+      const runHotPath = this.shouldRunHotPath(machine.id, now);
       const activeBatch = machine.batches?.[0];
-      if (activeBatch) {
-        await this.prisma.sensorReading.create({
-          data: {
-            batchId: activeBatch.id,
-            payload: pickSensorPayload(parsedData) as Prisma.InputJsonObject,
-          },
-        });
+      const runColdPath = activeBatch
+        ? await this.shouldSaveColdPath(activeBatch.id, now)
+        : false;
+
+      if (runColdPath && activeBatch) {
+        await createWithUniqueIdRetry(() =>
+          this.prisma.sensorReading.create({
+            data: {
+              id: generateId('RD'),
+              batchId: activeBatch.id,
+              payload: pickSensorPayload(parsedData) as Prisma.InputJsonObject,
+            },
+          }),
+        );
+        this.lastColdPathByBatchId.set(activeBatch.id, now);
       }
 
-      const enrichedPayload = {
-        machineId: machine.id,
-        macAddress,
-        name: machine.name,
-        barangayId: machine.barangayId,
-        timestamp: new Date().toISOString(),
-        ...parsedData,
-      };
+      if (runHotPath || runColdPath) {
+        // Update lastSeen, liveState (doors/actuators/automation), and broadcast live telemetry
+        const liveState = pickLiveStatePayload(parsedData);
+        await this.prisma.machine.update({
+          where: { macAddress },
+          data: {
+            lastSeen: new Date(),
+            status: 'active',
+            ...(liveState
+              ? { liveState: liveState as Prisma.InputJsonObject }
+              : {}),
+          },
+        });
 
-      this.logger.log(
-        `📥 [Telemetry Ingest] MAC=${macAddress} (id=${machine.id}): ${rawString}`,
-        TelemetryService.name,
-      );
+        const enrichedPayload = {
+          machineId: machine.id,
+          macAddress,
+          name: machine.name,
+          barangayId: machine.barangayId,
+          timestamp: new Date().toISOString(),
+          ...parsedData,
+        };
 
-      this.telemetryGateway.broadcastTelemetry(enrichedPayload);
+        this.logger.log(
+          `📥 [Telemetry Ingest] MAC=${macAddress} (id=${machine.id}) [hot=${runHotPath}, cold=${runColdPath}]: ${rawString}`,
+          TelemetryService.name,
+        );
+
+        this.telemetryGateway.broadcastTelemetry(enrichedPayload);
+        this.lastHotPathByMachineId.set(machine.id, now);
+      }
 
       // Trigger critical sensor notification if temperature exceeds safety threshold (75°C)
       const temp =
@@ -488,17 +565,20 @@ export class TelemetryService implements OnModuleInit {
           ? parsedData.temperature
           : null;
       if (temp !== null && temp > 75 && machine.barangayId) {
-        const notif = await this.prisma.notification.create({
-          data: {
-            barangayId: machine.barangayId,
-            machineId: machine.id,
-            type: 'sensor',
-            severity: 'critical',
-            title: 'High Temperature Alert',
-            message: `${machine.name || 'Machine'} recorded core temperature of ${temp}°C exceeding threshold.`,
-            metadata: { temperature: temp, macAddress },
-          },
-        });
+        const notif = await createWithUniqueIdRetry(() =>
+          this.prisma.notification.create({
+            data: {
+              id: generateId('NT'),
+              barangayId: machine.barangayId,
+              machineId: machine.id,
+              type: 'sensor',
+              severity: 'critical',
+              title: 'High Temperature Alert',
+              message: `${machine.name || 'Machine'} recorded core temperature of ${temp}°C exceeding threshold.`,
+              metadata: { temperature: temp, macAddress },
+            },
+          }),
+        );
         this.telemetryGateway.broadcastNotification(machine.barangayId, {
           id: notif.id,
           barangayId: notif.barangayId,

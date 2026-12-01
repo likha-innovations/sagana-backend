@@ -20,6 +20,18 @@ const envSchema = z.object({
   MQTT_USERNAME: z.string().optional(),
   MQTT_PASSWORD: z.string().optional(),
   MQTT_CLIENT_ID: z.string().default('sagana_backend'),
+
+  // Telemetry Hot Path (WebSocket live updates) & Cold Path (DB persistence) intervals in ms
+  TELEMETRY_HOT_PATH_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .default(60_000),
+  TELEMETRY_COLD_PATH_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .default(900_000),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

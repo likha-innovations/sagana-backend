@@ -31,6 +31,7 @@ describe('TelemetryService', () => {
       },
       sensorReading: {
         create: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue(null),
       },
       notification: {
         create: jest.fn().mockImplementation(({ data }) =>
@@ -193,16 +194,69 @@ describe('TelemetryService', () => {
 
     expect(prisma.sensorReading.create).toHaveBeenCalledWith({
       data: {
+        id: expect.stringMatching(/^RD[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/),
         batchId: 'batch_1',
         payload: {
-          bme280: { temp: 34.2, humidity: 62.0, pressure: 1013.2 },
-          ds18b20: { probe1: 42.1, probe2: 43.0, probe3: 41.5 },
-          scd41: { co2: 610, co2_ppm: 610 },
-          o2: 17.5,
-          moisture: { sensor1: 55.0, sensor2: 58.0 },
+          oxygen: 17.5,
+          co2: 610,
+          ambient: { temperature: 34.2, humidity: 62.0 },
+          temperature: { left: 42.1, middle: 43.0, right: 41.5 },
+          moisture: { left: 55.0, right: 58.0 },
         },
       },
     });
+  });
+
+  it('should throttle hot path (1 min) and cold path (15 min) telemetry intervals', async () => {
+    const prisma = (service as any).prisma;
+    prisma.machine.findUnique.mockResolvedValue({
+      id: 'machine_1',
+      name: 'Composter 1',
+      barangayId: 'brgy_1',
+      batches: [{ id: 'batch_1', status: 'active' }],
+    });
+
+    const nowSpy = jest.spyOn(Date, 'now');
+    const t0 = 1_700_000_000_000;
+    const payload = Buffer.from(JSON.stringify({ o2: 18.0 }));
+
+    // t = 0: first reading runs both hot path and cold path
+    nowSpy.mockReturnValue(t0);
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry',
+      payload,
+    );
+    expect(gateway.broadcastTelemetry).toHaveBeenCalledTimes(1);
+    expect(prisma.sensorReading.create).toHaveBeenCalledTimes(1);
+
+    // t = 30s: neither hot path (60s) nor cold path (900s) should run
+    nowSpy.mockReturnValue(t0 + 30_000);
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry',
+      payload,
+    );
+    expect(gateway.broadcastTelemetry).toHaveBeenCalledTimes(1);
+    expect(prisma.sensorReading.create).toHaveBeenCalledTimes(1);
+
+    // t = 60s: hot path runs, cold path skipped
+    nowSpy.mockReturnValue(t0 + 60_000);
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry',
+      payload,
+    );
+    expect(gateway.broadcastTelemetry).toHaveBeenCalledTimes(2);
+    expect(prisma.sensorReading.create).toHaveBeenCalledTimes(1);
+
+    // t = 15m: both hot path and cold path run
+    nowSpy.mockReturnValue(t0 + 900_000);
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry',
+      payload,
+    );
+    expect(gateway.broadcastTelemetry).toHaveBeenCalledTimes(3);
+    expect(prisma.sensorReading.create).toHaveBeenCalledTimes(2);
+
+    nowSpy.mockRestore();
   });
 
   it('should ingest discrete automation events and broadcast them', async () => {
@@ -230,6 +284,7 @@ describe('TelemetryService', () => {
 
     expect(prisma.notification.create).toHaveBeenCalledWith({
       data: {
+        id: expect.stringMatching(/^NT[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/),
         barangayId: 'brgy_1',
         machineId: 'machine_1',
         batchId: 'batch_1',
@@ -278,6 +333,7 @@ describe('TelemetryService', () => {
 
     expect(prisma.notification.create).toHaveBeenCalledWith({
       data: {
+        id: expect.stringMatching(/^NT[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/),
         barangayId: 'brgy_1',
         machineId: 'machine_1',
         batchId: null,

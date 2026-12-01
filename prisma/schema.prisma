@@ -65,7 +65,6 @@ model CompostBatch {
   userId         String    @map("user_id")
   totalWeight    Float     @map("total_weight")
   finalWeight    Float?    @map("final_weight")
-  batchCode      String    @unique @map("batch_code")
   startDate      DateTime  @map("start_date")
   completionDate DateTime? @map("completion_date")
   status         String    @default("active")
