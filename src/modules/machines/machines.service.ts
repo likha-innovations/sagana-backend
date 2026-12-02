@@ -168,10 +168,17 @@ export class MachinesService {
     });
 
     if (this.mqttService) {
-      await this.mqttService.publish(
-        `sagana/devices/${machine.macAddress}/commands`,
-        { action: 'FACTORY_RESET' },
-      );
+      try {
+        await this.mqttService.publish(
+          `sagana/devices/${machine.macAddress}/commands`,
+          { action: 'FACTORY_RESET' },
+        );
+      } catch (err) {
+        this.logger.warn(
+          `Failed to publish FACTORY_RESET for MAC=${machine.macAddress} after removal: ${err instanceof Error ? err.message : err}`,
+          MachinesService.name,
+        );
+      }
     }
 
     if (this.telemetryGateway) {

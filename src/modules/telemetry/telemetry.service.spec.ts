@@ -849,4 +849,113 @@ describe('TelemetryService', () => {
       }),
     });
   });
+
+  it('should keep DB routing fields authoritative when telemetry payload includes spoofing keys', async () => {
+    const prisma = (service as any).prisma;
+    prisma.machine.findUnique.mockResolvedValue({
+      id: 'machine_1',
+      name: 'Composter 1',
+      barangayId: 'brgy_1',
+      batches: [],
+    });
+    prisma.machine.update.mockResolvedValue({});
+
+    const payload = Buffer.from(
+      JSON.stringify({
+        machineId: 'spoofed_machine',
+        macAddress: '00:00:00:00:00:00',
+        name: 'Spoofed Composter',
+        barangayId: null,
+        timestamp: '1999-01-01T00:00:00.000Z',
+        o2: 18.2,
+      }),
+    );
+
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry',
+      payload,
+    );
+
+    expect(gateway.broadcastTelemetry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        machineId: 'machine_1',
+        macAddress: 'AA:BB:CC:DD:EE:FF',
+        name: 'Composter 1',
+        barangayId: 'brgy_1',
+        o2: 18.2,
+      }),
+    );
+    const broadcasted = (gateway.broadcastTelemetry as jest.Mock).mock
+      .calls[0][0];
+    expect(broadcasted.timestamp).not.toBe('1999-01-01T00:00:00.000Z');
+  });
+
+  it.each([
+    [
+      'structured temperature object',
+      { temperature: { left: 82, middle: 84, right: 80 } },
+      82,
+    ],
+    [
+      'ds18b20 probe payload',
+      { ds18b20: { probe1: 80, probe2: 82, probe3: 84 } },
+      82,
+    ],
+  ])(
+    'should detect >75°C anomalies and flush cold path on %s',
+    async (_label, sensorData, expectedTemp) => {
+      const prisma = (service as any).prisma;
+      prisma.machine.findUnique.mockResolvedValue({
+        id: 'machine_1',
+        name: 'Composter 1',
+        barangayId: 'brgy_1',
+        batches: [{ id: 'batch_1', status: 'active' }],
+      });
+      prisma.machine.update.mockResolvedValue({});
+      prisma.sensorReading.create.mockResolvedValue({});
+
+      const nowSpy = jest.spyOn(Date, 'now');
+      const t0 = 1_700_000_000_000;
+
+      // t = 0: initial normal cold-path save
+      nowSpy.mockReturnValue(t0);
+      await service.handleIncomingMqttMessage(
+        'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry',
+        Buffer.from(JSON.stringify({ o2: 18.0 })),
+      );
+      expect(prisma.sensorReading.create).toHaveBeenCalledTimes(1);
+
+      // t = 10s: structured high-temp reading should bypass 15-min throttle and alert
+      nowSpy.mockReturnValue(t0 + 10_000);
+      await service.handleIncomingMqttMessage(
+        'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry',
+        Buffer.from(JSON.stringify(sensorData)),
+      );
+
+      expect(prisma.sensorReading.create).toHaveBeenCalledTimes(2);
+      expect(prisma.notification.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          barangayId: 'brgy_1',
+          machineId: 'machine_1',
+          type: 'sensor',
+          severity: 'critical',
+          title: 'High Temperature Alert',
+          message: `Composter 1 recorded core temperature of ${expectedTemp}°C exceeding threshold.`,
+          metadata: {
+            temperature: expectedTemp,
+            macAddress: 'AA:BB:CC:DD:EE:FF',
+          },
+        }),
+      });
+      expect(gateway.broadcastNotification).toHaveBeenCalledWith(
+        'brgy_1',
+        expect.objectContaining({
+          type: 'sensor',
+          severity: 'critical',
+        }),
+      );
+
+      nowSpy.mockRestore();
+    },
+  );
 });

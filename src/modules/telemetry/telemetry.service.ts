@@ -14,7 +14,11 @@ import { MqttService } from '../../infrastructure/mqtt/mqtt.service';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { TelemetryGateway } from './telemetry.gateway';
 import { PublishCommandDto } from './dto/publish-command.dto';
-import { pickLiveStatePayload, pickSensorPayload } from './sensor-payload.util';
+import {
+  extractSensorMetrics,
+  pickLiveStatePayload,
+  pickSensorPayload,
+} from './sensor-payload.util';
 
 // Topic patterns
 const TELEMETRY_TOPIC_REGEX = /^sagana\/devices\/([^/]+)\/telemetry$/;
@@ -538,10 +542,7 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
       const now = Date.now();
       const runHotPath = this.shouldRunHotPath(machine.id, now);
       const activeBatch = machine.batches?.[0];
-      const temp =
-        typeof parsedData.temperature === 'number'
-          ? parsedData.temperature
-          : null;
+      const { temperature: temp } = extractSensorMetrics(parsedData);
       const isAnomaly = temp !== null && temp > 75;
       const runColdPath = activeBatch
         ? isAnomaly || (await this.shouldSaveColdPath(activeBatch.id, now))
@@ -583,12 +584,12 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
         });
 
         const enrichedPayload = {
+          ...parsedData,
           machineId: machine.id,
           macAddress,
           name: machine.name,
           barangayId: machine.barangayId,
           timestamp: new Date().toISOString(),
-          ...parsedData,
         };
 
         this.logger.log(
