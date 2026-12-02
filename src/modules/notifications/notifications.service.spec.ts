@@ -216,6 +216,7 @@ describe('NotificationsService', () => {
 
       expect(notification.create).toHaveBeenCalledWith({
         data: {
+          id: expect.stringMatching(/^NT[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/),
           barangayId: 'brgy_1',
           machineId: null,
           batchId: null,

@@ -7,6 +7,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
+import { createWithUniqueIdRetry, generateId } from '../../core/utils/ids';
 import { TelemetryGateway } from '../telemetry/telemetry.gateway';
 import type { NotificationQueryDto } from './dto/notification-query.dto';
 import type { CreateNotificationDto } from './dto/create-notification.dto';
@@ -136,19 +137,22 @@ export class NotificationsService {
   }
 
   async create(input: CreateNotificationInput) {
-    const notification = await this.prisma.notification.create({
-      data: {
-        barangayId: input.barangayId,
-        machineId: input.machineId ?? null,
-        batchId: input.batchId ?? null,
-        userId: input.userId ?? null,
-        type: input.type,
-        severity: input.severity ?? 'info',
-        title: input.title,
-        message: input.message,
-        metadata: input.metadata ?? {},
-      },
-    });
+    const notification = await createWithUniqueIdRetry(() =>
+      this.prisma.notification.create({
+        data: {
+          id: generateId('NT'),
+          barangayId: input.barangayId,
+          machineId: input.machineId ?? null,
+          batchId: input.batchId ?? null,
+          userId: input.userId ?? null,
+          type: input.type,
+          severity: input.severity ?? 'info',
+          title: input.title,
+          message: input.message,
+          metadata: input.metadata ?? {},
+        },
+      }),
+    );
 
     this.logger.log(
       `🔔 [Notification Created] ID=${notification.id} Barangay=${input.barangayId} Severity=${notification.severity}: ${notification.title}`,

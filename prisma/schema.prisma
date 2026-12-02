@@ -49,26 +49,14 @@ model Machine {
   createdAt     DateTime  @default(now()) @map("created_at")
   removedAt     DateTime? @map("removed_at")
   configuration Json?     @default("{}") @map("configuration")
+  liveState     Json?     @map("live_state")
 
-  barangay       Barangay        @relation(fields: [barangayId], references: [id])
+  barangay       Barangay       @relation(fields: [barangayId], references: [id])
   batches        CompostBatch[]
   sensors        Sensor[]
-  telemetryLogs  TelemetryLog[]
   notifications  Notification[]
 
   @@map("machines")
-}
-
-model TelemetryLog {
-  id         String   @id @default(cuid()) @map("telemetry_id")
-  machineId  String   @map("machine_id")
-  macAddress String   @map("mac_address")
-  payload    Json     @map("payload")
-  recordedAt DateTime @default(now()) @map("recorded_at")
-
-  machine Machine @relation(fields: [machineId], references: [id])
-
-  @@map("telemetry_logs")
 }
 
 model CompostBatch {
@@ -77,7 +65,6 @@ model CompostBatch {
   userId         String    @map("user_id")
   totalWeight    Float     @map("total_weight")
   finalWeight    Float?    @map("final_weight")
-  batchCode      String    @unique @map("batch_code")
   startDate      DateTime  @map("start_date")
   completionDate DateTime? @map("completion_date")
   status         String    @default("active")
@@ -136,8 +123,7 @@ model Sensor {
   unit       String?
   status     String  @default("active")
 
-  machine        Machine         @relation(fields: [machineId], references: [id])
-  sensorReadings SensorReading[]
+  machine Machine @relation(fields: [machineId], references: [id])
 
   @@map("sensors")
 }
@@ -145,13 +131,12 @@ model Sensor {
 model SensorReading {
   id         String   @id @default(cuid()) @map("reading_id")
   batchId    String   @map("batch_id")
-  sensorId   String   @map("sensor_id")
+  payload    Json     @map("payload")
   recordedAt DateTime @default(now()) @map("recorded_at")
-  value      Float
 
-  batch  CompostBatch @relation(fields: [batchId], references: [id])
-  sensor Sensor       @relation(fields: [sensorId], references: [id])
+  batch CompostBatch @relation(fields: [batchId], references: [id])
 
+  @@index([batchId, recordedAt])
   @@map("sensor_readings")
 }
 

@@ -120,31 +120,25 @@ describe('BatchesService', () => {
         id: 'r1',
         batchId: 'b',
         recordedAt,
-        value: 29.5,
-        sensor: { sensorType: 'temperature' },
+        payload: { temperature: 29.5 },
       },
       {
         id: 'r2',
         batchId: 'b',
         recordedAt,
-        value: 50,
-        sensor: { sensorType: 'moisture' },
+        payload: { moisture: 50 },
       },
-    ]);
-    telemetryLog.findMany.mockResolvedValue([
-      { id: 't', recordedAt, payload: { temperature: 99 } },
     ]);
     const result = await service.history(
       'user',
       { batchId: 'b' },
       { offset: 2, limit: 1 },
     );
-    expect(telemetryLog.findMany).not.toHaveBeenCalled();
     expect(sensorReading.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           batchId: 'b',
-          sensor: { machineId: 'machine' },
+          batch: { machineId: 'machine' },
         }),
         skip: 2,
         take: 2,
@@ -161,14 +155,11 @@ describe('BatchesService', () => {
     expect(result.hasMore).toBe(true);
   });
 
-  it('returns empty machine history even when telemetry exists', async () => {
+  it('returns empty machine history when no readings exist', async () => {
     user.findUnique.mockResolvedValue({ barangayId: 'barangay' });
     machine.findFirst.mockResolvedValue({ id: 'machine' });
     sensor.findMany.mockResolvedValue([]);
     sensorReading.findMany.mockResolvedValue([]);
-    telemetryLog.findMany.mockResolvedValue([
-      { id: 't', payload: { temperature: 99 } },
-    ]);
     const result = await service.history(
       'user',
       { machineId: 'machine' },
@@ -176,7 +167,6 @@ describe('BatchesService', () => {
     );
     expect(result.readings).toEqual([]);
     expect(result.hasMore).toBe(false);
-    expect(telemetryLog.findMany).not.toHaveBeenCalled();
     expect(sensorReading.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ skip: 0, take: 201 }),
     );

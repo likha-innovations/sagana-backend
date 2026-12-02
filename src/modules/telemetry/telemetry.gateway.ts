@@ -11,8 +11,15 @@ import {
 import { Server, Socket } from 'socket.io';
 import { Logger } from '@nestjs/common';
 import { verifyToken } from '@clerk/backend';
+import { z } from 'zod/v4';
 import { MqttService } from '../../infrastructure/mqtt/mqtt.service';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
+
+const wsCommandSchema = z.object({
+  macAddress: z.string().trim().min(1),
+  action: z.string().trim().min(1),
+  payload: z.record(z.string(), z.unknown()).optional(),
+});
 
 @WebSocketGateway({
   cors: {
@@ -275,18 +282,43 @@ export class TelemetryGateway
   // Receives custom command from mobile client and dispatches it to the target device's MQTT topic
   @SubscribeMessage('command')
   async handleCommand(
-    @MessageBody() data: { macAddress: string; [key: string]: unknown },
+    @MessageBody() data: unknown,
     @ConnectedSocket() client: Socket,
   ) {
-    const payloadStr =
-      typeof data === 'object' && data !== null
-        ? JSON.stringify(data)
-        : String(data);
+    const barangayId = client.data?.barangayId as string | undefined;
+    if (!barangayId) {
+      return {
+        status: 'rejected',
+        reason: 'Unauthenticated or no assigned barangay',
+      };
+    }
+
+    const parsed = wsCommandSchema.safeParse(data);
+    if (!parsed.success) {
+      return {
+        status: 'rejected',
+        reason: 'Invalid command payload',
+      };
+    }
+
+    const { macAddress } = parsed.data;
+    const machine = await this.prisma.machine.findFirst({
+      where: { macAddress, barangayId, removedAt: null },
+      select: { id: true },
+    });
+
+    if (!machine) {
+      return {
+        status: 'rejected',
+        reason: 'Machine not found or access denied',
+      };
+    }
+
     this.logger.log(
-      `📥 [Socket.IO Received] Event 'command' from client ${client.id}: ${payloadStr}`,
+      `📥 [Socket.IO Received] Event 'command' from client ${client.id}: ${JSON.stringify(parsed.data)}`,
     );
-    const topic = `sagana/devices/${data.macAddress}/commands`;
-    await this.mqttService.publish(topic, data);
+    const topic = `sagana/devices/${macAddress}/commands`;
+    await this.mqttService.publish(topic, parsed.data);
     return {
       status: 'published',
       topic,

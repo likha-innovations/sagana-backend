@@ -6,6 +6,7 @@ export const AutomationLogsQuerySchema = z
     startDate: z.string().optional(),
     endDate: z.string().optional(),
     type: z.string().optional(),
+    batchId: z.string().optional(),
     offset: z.coerce.number().int().min(0).max(100000).default(0),
     limit: z.coerce.number().int().min(1).max(2000).default(200),
   })

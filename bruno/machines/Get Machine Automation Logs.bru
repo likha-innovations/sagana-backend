@@ -1,0 +1,21 @@
+meta {
+  name: Get Machine Automation Logs
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/machines/{{machineId}}/automation-logs?limit=25&offset=0&batchId={{batchId}}
+  body: none
+  auth: bearer
+}
+
+params:query {
+  limit: 25
+  offset: 0
+  batchId: {{batchId}}
+}
+
+auth:bearer {
+  token: {{token}}
+}

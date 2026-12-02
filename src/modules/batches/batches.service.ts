@@ -3,13 +3,20 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { randomUUID } from 'crypto';
+import {
+  createWithUniqueIdRetry,
+  generateBatchId,
+  generateId,
+} from '../../core/utils/ids';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
+import { MqttService } from '../../infrastructure/mqtt/mqtt.service';
+import { extractSensorMetrics } from '../telemetry/sensor-payload.util';
 
 const include = {
-  machine: { select: { name: true } },
+  machine: { select: { name: true, macAddress: true } },
   feedstocks: { include: { feedstock: true } },
   compostingPhases: { orderBy: { timestamp: 'asc' as const } },
 };
@@ -26,7 +33,6 @@ function present(batch: Batch) {
     id: batch.id,
     machineId: batch.machineId,
     userId: batch.userId,
-    batchCode: batch.batchCode,
     status: batch.completionDate ? 'completed' : batch.status,
     startDate: batch.startDate,
     completionDate: batch.completionDate,
@@ -46,7 +52,25 @@ function present(batch: Batch) {
 
 @Injectable()
 export class BatchesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly mqttService?: MqttService,
+  ) {}
+
+  private async notifyBatchState(
+    macAddress: string | undefined,
+    active: boolean,
+  ) {
+    if (!this.mqttService || !macAddress) return;
+    try {
+      await this.mqttService.publish(`sagana/devices/${macAddress}/commands`, {
+        action: 'BATCH_STATE',
+        payload: { active },
+      });
+    } catch {
+      // Non-fatal: reconnect sync will reconcile BATCH_STATE when device comes online
+    }
+  }
 
   private async barangay(userId: string) {
     const user = await this.prisma.user.findUnique({
@@ -119,32 +143,37 @@ export class BatchesService {
       });
       if (count !== input.feedstocks.length)
         throw new BadRequestException('Invalid or inactive feedstock');
-      return tx.compostBatch.create({
-        data: {
-          machineId: machine.id,
-          userId,
-          batchCode: `BATCH-${randomUUID()}`,
-          totalWeight: input.feedstocks.reduce(
-            (sum, item) => sum + item.weight,
-            0,
-          ),
-          startDate: new Date(),
-          feedstocks: {
-            create: input.feedstocks.map((item) => ({
-              feedstockId: item.id,
-              weight: item.weight,
-            })),
+      const startDate = new Date();
+      return createWithUniqueIdRetry(() =>
+        tx.compostBatch.create({
+          data: {
+            id: generateBatchId(startDate),
+            machineId: machine.id,
+            userId,
+            totalWeight: input.feedstocks.reduce(
+              (sum, item) => sum + item.weight,
+              0,
+            ),
+            startDate,
+            feedstocks: {
+              create: input.feedstocks.map((item) => ({
+                id: generateId('BF'),
+                feedstockId: item.id,
+                weight: item.weight,
+              })),
+            },
           },
-        },
-        include,
-      });
+          include,
+        }),
+      );
     });
+    await this.notifyBatchState(result.machine.macAddress, true);
     return present(result);
   }
 
   async finish(userId: string, id: string, finalWeight?: number) {
     const batch = await this.find(userId, id);
-    return this.prisma.$transaction(async (tx) => {
+    const completed = await this.prisma.$transaction(async (tx) => {
       const now = new Date();
       const updated = await tx.compostBatch.updateMany({
         where: { id: batch.id, status: 'active', completionDate: null },
@@ -160,8 +189,10 @@ export class BatchesService {
         where: { id },
         include,
       });
-      return present(result);
+      return result;
     });
+    await this.notifyBatchState(completed.machine.macAddress, false);
+    return present(completed);
   }
 
   async history(
@@ -181,11 +212,10 @@ export class BatchesService {
       this.prisma.sensor.findMany({ where: { machineId: machine.id } }),
       this.prisma.sensorReading.findMany({
         where: {
-          sensor: { machineId: machine.id },
+          batch: { machineId: machine.id },
           ...(batch ? { batchId: batch.id } : {}),
           recordedAt: { gte: start, lte: end },
         },
-        include: { sensor: true },
         orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
         skip: query.offset,
         take: query.limit + 1,
@@ -193,26 +223,13 @@ export class BatchesService {
     ]);
     return {
       sensors,
-      readings: readings.slice(0, query.limit).map((reading) => {
-        const key =
-          reading.sensor.sensorType === 'o2'
-            ? 'oxygen'
-            : reading.sensor.sensorType;
-        const values = {
-          temperature: null,
-          moisture: null,
-          oxygen: null,
-          co2: null,
-        };
-        return {
-          ...values,
-          ...(key in values ? { [key]: reading.value } : {}),
-          id: `reading:${reading.id}`,
-          machineId: machine.id,
-          batchId: reading.batchId,
-          recordedAt: reading.recordedAt,
-        };
-      }),
+      readings: readings.slice(0, query.limit).map((reading) => ({
+        ...extractSensorMetrics(reading.payload),
+        id: `reading:${reading.id}`,
+        machineId: machine.id,
+        batchId: reading.batchId,
+        recordedAt: reading.recordedAt,
+      })),
       hasMore: readings.length > query.limit,
     };
   }

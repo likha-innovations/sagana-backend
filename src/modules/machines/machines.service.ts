@@ -7,7 +7,12 @@ import {
 import { Prisma, type Notification } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
+import { createWithUniqueIdRetry, generateId } from '../../core/utils/ids';
 import { MqttService } from '../../infrastructure/mqtt/mqtt.service';
+import {
+  extractSensorDetails,
+  extractSensorMetrics,
+} from '../telemetry/sensor-payload.util';
 import { TelemetryGateway } from '../telemetry/telemetry.gateway';
 import type { RegisterMachineDto } from './dto/register-machine.dto';
 import type { UpdateMachineDto } from './dto/update-machine.dto';
@@ -89,61 +94,24 @@ export class MachinesService {
         return machine;
       }
 
-      const SENSOR_TYPES = [
-        { key: 'temperature' as const, queryTypes: ['temperature'] },
-        { key: 'moisture' as const, queryTypes: ['moisture'] },
-        { key: 'oxygen' as const, queryTypes: ['oxygen', 'o2'] },
-        { key: 'co2' as const, queryTypes: ['co2'] },
-      ];
+      const reading = await this.prisma.sensorReading.findFirst({
+        where: { batch: { machineId: machine.id, status: 'active' } },
+        orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
+      });
 
-      const results = await Promise.all(
-        SENSOR_TYPES.map(async ({ key, queryTypes }) => {
-          const reading = await this.prisma.sensorReading.findFirst({
-            where: {
-              sensor: {
-                machineId: machine.id,
-                sensorType: { in: queryTypes },
-              },
-            },
-            orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
-          });
-          return { key, reading };
-        }),
-      );
-
-      let hasAnyReading = false;
-      let latestTimestamp: Date | undefined;
-      const values: {
-        temperature: number | null;
-        moisture: number | null;
-        oxygen: number | null;
-        co2: number | null;
-      } = {
-        temperature: null,
-        moisture: null,
-        oxygen: null,
-        co2: null,
-      };
-
-      for (const { key, reading } of results) {
-        if (reading) {
-          hasAnyReading = true;
-          values[key] = reading.value;
-          if (!latestTimestamp || reading.recordedAt > latestTimestamp) {
-            latestTimestamp = reading.recordedAt;
-          }
-        }
-      }
-
-      if (!hasAnyReading || !latestTimestamp) {
+      if (!reading) {
         return machine;
       }
+
+      const values = extractSensorMetrics(reading.payload);
+      const details = extractSensorDetails(reading.payload);
 
       return {
         ...machine,
         latestReadings: {
           ...values,
-          updatedAt: latestTimestamp.toISOString(),
+          details,
+          updatedAt: reading.recordedAt.toISOString(),
         },
       };
     } catch {
@@ -184,10 +152,34 @@ export class MachinesService {
   async remove(userId: string, id: string) {
     const machine = await this.findOne(userId, id);
 
+    const activeBatch = await this.prisma.compostBatch.findFirst({
+      where: { machineId: machine.id, status: 'active' },
+      select: { id: true },
+    });
+    if (activeBatch) {
+      throw new ConflictException(
+        'This machine has an active compost batch. Collect or reject it before removing this machine.',
+      );
+    }
+
     const removed = await this.prisma.machine.update({
       where: { id: machine.id },
       data: { removedAt: new Date(), status: 'inactive' },
     });
+
+    if (this.mqttService) {
+      try {
+        await this.mqttService.publish(
+          `sagana/devices/${machine.macAddress}/commands`,
+          { action: 'FACTORY_RESET' },
+        );
+      } catch (err) {
+        this.logger.warn(
+          `Failed to publish FACTORY_RESET for MAC=${machine.macAddress} after removal: ${err instanceof Error ? err.message : err}`,
+          MachinesService.name,
+        );
+      }
+    }
 
     if (this.telemetryGateway) {
       this.telemetryGateway.broadcastMachineRemoved({
@@ -227,6 +219,8 @@ export class MachinesService {
       where: { macAddress: dto.macAddress },
     });
 
+    const trimmedName = dto.name?.trim();
+
     if (existing) {
       if (existing.barangayId !== user.barangayId) {
         throw new ConflictException(
@@ -234,13 +228,13 @@ export class MachinesService {
         );
       }
 
-      // Same barangay: device was re-provisioned (NVS wiped), restore credentials
+      // Same barangay: device was re-provisioned (NVS wiped), keep old name unless provided
       const machine = await this.prisma.machine.update({
         where: { macAddress: dto.macAddress },
         data: {
-          name: dto.name,
+          ...(trimmedName ? { name: trimmedName } : {}),
           wifiSsid: dto.wifiSsid,
-          status: 'active',
+          status: 'offline',
           removedAt: null,
         },
       });
@@ -264,16 +258,21 @@ export class MachinesService {
       return machine;
     }
 
-    // 3. Create the machine
-    const machine = await this.prisma.machine.create({
-      data: {
-        barangayId: user.barangayId,
-        macAddress: dto.macAddress,
-        name: dto.name,
-        wifiSsid: dto.wifiSsid,
-        status: 'active',
-      },
-    });
+    // 3. Create the machine (fallback to MAC-derived name when registered before naming step)
+    const barangayId = user.barangayId;
+    const defaultName = `SAGANA-${dto.macAddress.replace(/:/g, '').slice(-4).toUpperCase()}`;
+    const machine = await createWithUniqueIdRetry(() =>
+      this.prisma.machine.create({
+        data: {
+          id: generateId('M'),
+          barangayId,
+          macAddress: dto.macAddress,
+          name: trimmedName || defaultName,
+          wifiSsid: dto.wifiSsid,
+          status: 'offline',
+        },
+      }),
+    );
 
     if (this.telemetryGateway) {
       this.telemetryGateway.broadcastMachineAdded({
@@ -305,6 +304,7 @@ export class MachinesService {
     const where: Prisma.NotificationWhereInput = {
       machineId,
       type: 'automation',
+      ...(query.batchId ? { batchId: query.batchId } : {}),
     };
 
     const dates: { gte?: Date; lte?: Date } = {};
@@ -418,6 +418,88 @@ export class MachinesService {
     });
   }
 
+  async getAutomationLogsPage(
+    userId: string,
+    machineId: string,
+    query: AutomationLogsQueryDto,
+  ) {
+    const items = await this.getAutomationLogs(userId, machineId, query);
+    const where: Prisma.NotificationWhereInput = {
+      machineId,
+      type: 'automation',
+      ...(query.batchId ? { batchId: query.batchId } : {}),
+    };
+    const dates: { gte?: Date; lte?: Date } = {};
+    if (query.startDate) dates.gte = new Date(query.startDate);
+    if (query.endDate) {
+      dates.lte = query.endDate.includes('T')
+        ? new Date(query.endDate)
+        : new Date(`${query.endDate}T23:59:59.999Z`);
+    }
+    if (dates.gte || dates.lte) where.createdAt = dates;
+
+    const isBlowerFilter =
+      query.type === 'blower_on' || query.type === 'blower_off';
+    if (query.type && !isBlowerFilter) {
+      const aliases = getEventTypeAliases(query.type);
+      where.OR = aliases.map((alias) => ({
+        metadata: {
+          path: ['eventType'],
+          equals: alias,
+        },
+      }));
+    }
+
+    let total: number;
+    if (isBlowerFilter) {
+      const countRows = await this.countBlowerLogs(machineId, query, dates);
+      total = Number(countRows[0]?.count ?? items.length);
+    } else {
+      total = await this.prisma.notification.count({ where });
+    }
+
+    const nextOffset = query.offset + items.length;
+    const hasMore = nextOffset < total;
+    return {
+      items,
+      total,
+      hasMore,
+      nextOffset: hasMore ? nextOffset : null,
+    };
+  }
+
+  private countBlowerLogs(
+    machineId: string,
+    query: AutomationLogsQueryDto,
+    dates: { gte?: Date; lte?: Date },
+  ) {
+    const off = query.type === 'blower_off';
+    const legacyOff = Prisma.sql`
+      COALESCE(metadata->'speed' = '0'::jsonb, false)
+      OR COALESCE(
+        jsonb_typeof(metadata->'state') = 'string'
+        AND metadata->>'state' ~* '(off|idle)',
+        false
+      )
+    `;
+    return this.prisma.$queryRaw<{ count: bigint }[]>`
+      SELECT COUNT(*) AS count
+      FROM notifications
+      WHERE machine_id = ${machineId} AND type = 'automation'
+        ${query.batchId ? Prisma.sql`AND batch_id = ${query.batchId}` : Prisma.empty}
+        ${dates.gte ? Prisma.sql`AND created_at >= ${dates.gte}` : Prisma.empty}
+        ${dates.lte ? Prisma.sql`AND created_at <= ${dates.lte}` : Prisma.empty}
+        AND (
+          metadata->>'eventType' = ${query.type}
+          ${off ? Prisma.sql`OR metadata->>'eventType' = 'blower_cycle_rest'` : Prisma.empty}
+          OR (
+            metadata->>'eventType' IN ('aeration_state_change', 'blower_cycle_on')
+            AND ${off ? legacyOff : Prisma.sql`NOT (${legacyOff})`}
+          )
+        )
+    `;
+  }
+
   private findBlowerLogs(
     machineId: string,
     query: AutomationLogsQueryDto,
@@ -451,6 +533,7 @@ export class MachinesService {
              created_at AS "createdAt"
       FROM notifications
       WHERE machine_id = ${machineId} AND type = 'automation'
+        ${query.batchId ? Prisma.sql`AND batch_id = ${query.batchId}` : Prisma.empty}
         ${dates.gte ? Prisma.sql`AND created_at >= ${dates.gte}` : Prisma.empty}
         ${dates.lte ? Prisma.sql`AND created_at <= ${dates.lte}` : Prisma.empty}
         AND (
@@ -474,15 +557,22 @@ export class MachinesService {
       orderBy: { startDate: 'desc' },
     });
 
-    const latestTelemetry = await this.prisma.telemetryLog.findFirst({
-      where: { machineId },
+    const latestTelemetry = await this.prisma.sensorReading.findFirst({
+      where: { batch: { machineId } },
       orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
     });
 
+    const liveStatePayload =
+      ((machine as { liveState?: unknown }).liveState as Record<
+        string,
+        unknown
+      > | null) ?? null;
     const telemetryPayload =
       (latestTelemetry?.payload as Record<string, unknown> | null) ?? null;
     const actuators =
-      (telemetryPayload?.actuators as Record<string, unknown> | null) ?? null;
+      (liveStatePayload?.actuators as Record<string, unknown> | null) ??
+      (telemetryPayload?.actuators as Record<string, unknown> | null) ??
+      null;
 
     const blowerRunning = Boolean(
       actuators?.blower_running ||
@@ -541,7 +631,9 @@ export class MachinesService {
       (latestSprinklerLog?.metadata as Record<string, unknown> | null) ?? null;
 
     const automation =
-      (telemetryPayload?.automation as Record<string, unknown> | null) ?? null;
+      (liveStatePayload?.automation as Record<string, unknown> | null) ??
+      (telemetryPayload?.automation as Record<string, unknown> | null) ??
+      null;
     const remainingMs =
       typeof automation?.aeration_remaining_ms === 'number'
         ? automation.aeration_remaining_ms

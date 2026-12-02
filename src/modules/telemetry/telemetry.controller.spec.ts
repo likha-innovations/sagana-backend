@@ -30,8 +30,12 @@ describe('TelemetryController', () => {
 
   it('should send command to device', async () => {
     const command = { action: 'restart' };
-    const result = await controller.sendCommand('dev-01', command);
-    expect(service.sendCommandToDevice).toHaveBeenCalledWith('dev-01', command);
+    const result = await controller.sendCommand('user-1', 'dev-01', command);
+    expect(service.sendCommandToDevice).toHaveBeenCalledWith(
+      'user-1',
+      'dev-01',
+      command,
+    );
     expect(result).toEqual({ success: true });
   });
 });

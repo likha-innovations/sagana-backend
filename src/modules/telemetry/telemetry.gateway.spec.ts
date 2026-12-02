@@ -30,6 +30,9 @@ describe('TelemetryGateway', () => {
         findUnique: jest.fn(),
         findFirst: jest.fn(),
       },
+      machine: {
+        findFirst: jest.fn(),
+      },
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -184,19 +187,68 @@ describe('TelemetryGateway', () => {
     }
   });
 
-  it('should route command to the device-specific MQTT topic', async () => {
-    const mockSocket = { id: 'test-socket-1' } as any;
+  it('should route command to the device-specific MQTT topic when barangay owns the machine', async () => {
+    const mockSocket = {
+      id: 'test-socket-1',
+      data: { barangayId: 'brgy_1' },
+    } as any;
     const macAddress = 'AA:BB:CC:DD:EE:FF';
     const commandPayload = { macAddress, action: 'RELAY_ON' };
+    mockPrisma.machine.findFirst.mockResolvedValue({ id: 'machine_1' });
 
     const response = await gateway.handleCommand(commandPayload, mockSocket);
     const expectedTopic = `sagana/devices/${macAddress}/commands`;
 
+    expect(mockPrisma.machine.findFirst).toHaveBeenCalledWith({
+      where: { macAddress, barangayId: 'brgy_1', removedAt: null },
+      select: { id: true },
+    });
     expect(mockMqttService.publish).toHaveBeenCalledWith(
       expectedTopic,
       commandPayload,
     );
     expect(response.status).toBe('published');
     expect(response.topic).toBe(expectedTopic);
+  });
+
+  it('should reject handleCommand when client has no barangayId', async () => {
+    const mockSocket = { id: 'test-socket-1', data: {} } as any;
+    const response = await gateway.handleCommand(
+      { macAddress: 'AA:BB:CC:DD:EE:FF', action: 'RELAY_ON' },
+      mockSocket,
+    );
+
+    expect(response.status).toBe('rejected');
+    expect(mockMqttService.publish).not.toHaveBeenCalled();
+  });
+
+  it('should reject handleCommand when payload is invalid', async () => {
+    const mockSocket = {
+      id: 'test-socket-1',
+      data: { barangayId: 'brgy_1' },
+    } as any;
+    const response = await gateway.handleCommand(
+      { macAddress: '' },
+      mockSocket,
+    );
+
+    expect(response.status).toBe('rejected');
+    expect(mockMqttService.publish).not.toHaveBeenCalled();
+  });
+
+  it('should reject handleCommand when machine does not belong to client barangay or is removed', async () => {
+    const mockSocket = {
+      id: 'test-socket-1',
+      data: { barangayId: 'brgy_1' },
+    } as any;
+    mockPrisma.machine.findFirst.mockResolvedValue(null);
+
+    const response = await gateway.handleCommand(
+      { macAddress: 'AA:BB:CC:DD:EE:FF', action: 'RELAY_ON' },
+      mockSocket,
+    );
+
+    expect(response.status).toBe('rejected');
+    expect(mockMqttService.publish).not.toHaveBeenCalled();
   });
 });

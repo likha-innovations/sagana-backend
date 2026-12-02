@@ -50,6 +50,7 @@ describe('Machine read access', () => {
     notification: {
       findMany: jest.fn().mockResolvedValue([]),
       findFirst: jest.fn().mockResolvedValue(null),
+      count: jest.fn().mockResolvedValue(0),
     },
   };
 
@@ -105,37 +106,15 @@ describe('Machine read access', () => {
 
   it('attaches latest readings from vertical sensor readings table when available', async () => {
     const recordedAt = new Date('2026-11-08T05:35:18.000Z');
-    const mockReadings = [
-      {
-        id: 'r1',
-        value: 55.4,
-        recordedAt,
-        sensorType: 'temperature',
+    prisma.sensorReading.findFirst.mockResolvedValue({
+      id: 'r1',
+      recordedAt,
+      payload: {
+        temperature: 55.4,
+        moisture: 62.1,
+        o2: 15.3,
+        co2: 680,
       },
-      {
-        id: 'r2',
-        value: 62.1,
-        recordedAt,
-        sensorType: 'moisture',
-      },
-      {
-        id: 'r3',
-        value: 15.3,
-        recordedAt,
-        sensorType: 'o2',
-      },
-      {
-        id: 'r4',
-        value: 680,
-        recordedAt,
-        sensorType: 'co2',
-      },
-    ];
-
-    prisma.sensorReading.findFirst.mockImplementation(({ where }) => {
-      const types = where.sensor.sensorType.in;
-      const match = mockReadings.find((r) => types.includes(r.sensorType));
-      return Promise.resolve(match ?? null);
     });
 
     const response = await request(app.getHttpServer())
@@ -150,6 +129,11 @@ describe('Machine read access', () => {
         moisture: 62.1,
         oxygen: 15.3,
         co2: 680,
+        details: {
+          temperature: { left: null, middle: null, right: null },
+          ambient: { temperature: null, humidity: null },
+          moisture: { left: null, right: null },
+        },
         updatedAt: recordedAt.toISOString(),
       },
     });
@@ -284,7 +268,7 @@ describe('Machine read access', () => {
         id: 'batch_neo2',
         totalWeight: 35.5,
       });
-      prisma.telemetryLog.findFirst.mockResolvedValue({
+      prisma.sensorReading.findFirst.mockResolvedValue({
         recordedAt: new Date('2026-11-12T10:00:00Z'),
         payload: {
           actuators: {
@@ -367,6 +351,44 @@ describe('Machine read access', () => {
           take: 10,
         }),
       );
+    });
+
+    it('filters by batchId and returns pagination metadata headers', async () => {
+      prisma.user.findUnique.mockResolvedValue({ barangayId: 'brgy_176' });
+      prisma.notification.findMany.mockResolvedValue([
+        {
+          id: 'log_2',
+          machineId: 'neo2',
+          batchId: 'CB2611K9P2M4',
+          type: 'automation',
+          message: 'Blower on',
+          metadata: { eventType: 'blower_on' },
+          createdAt: new Date('2026-11-12T14:00:00.000Z'),
+        },
+      ]);
+      prisma.notification.count.mockResolvedValue(5);
+
+      const response = await request(app.getHttpServer())
+        .get(
+          '/machines/neo2/automation-logs?batchId=CB2611K9P2M4&offset=0&limit=1',
+        )
+        .auth('valid', { type: 'bearer' })
+        .expect(200);
+
+      expect(prisma.notification.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            machineId: 'neo2',
+            type: 'automation',
+            batchId: 'CB2611K9P2M4',
+          }),
+          skip: 0,
+          take: 1,
+        }),
+      );
+      expect(response.headers['x-total-count']).toBe('5');
+      expect(response.headers['x-has-more']).toBe('true');
+      expect(response.headers['x-next-offset']).toBe('1');
     });
   });
 });

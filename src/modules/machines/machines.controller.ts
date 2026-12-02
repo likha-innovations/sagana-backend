@@ -9,7 +9,9 @@ import {
   HttpStatus,
   Post,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -168,12 +170,23 @@ export class MachinesController {
     'User or accessible machine not found.',
     'Machine not found',
   )
-  getAutomationLogs(
+  async getAutomationLogs(
     @CurrentUserId() userId: string,
     @Param('id') id: string,
     @Query() query: AutomationLogsQueryDto,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return this.machinesService.getAutomationLogs(userId, id, query);
+    const page = await this.machinesService.getAutomationLogsPage(
+      userId,
+      id,
+      query,
+    );
+    res.setHeader('X-Total-Count', String(page.total));
+    res.setHeader('X-Has-More', String(page.hasMore));
+    if (page.nextOffset !== null) {
+      res.setHeader('X-Next-Offset', String(page.nextOffset));
+    }
+    return page.items;
   }
 
   @Patch(':id')
