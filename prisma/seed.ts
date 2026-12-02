@@ -9,7 +9,8 @@ const pool = new Pool({ connectionString });
 const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 
-const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 const DEFAULT_SEED_BARANGAY_ID = 'brgy_176';
 
@@ -149,7 +150,9 @@ async function purgeMachineData(machineId: string) {
 
   if (batchIds.length > 0) {
     await prisma.notification.deleteMany({
-      where: { batchId: { in: batchIds } },
+      where: {
+        OR: [{ batchId: { in: batchIds } }, { machineId, type: 'automation' }],
+      },
     });
     await prisma.sensorReading.deleteMany({
       where: { batchId: { in: batchIds } },
@@ -162,6 +165,10 @@ async function purgeMachineData(machineId: string) {
     });
     await prisma.compostBatch.deleteMany({
       where: { id: { in: batchIds } },
+    });
+  } else {
+    await prisma.notification.deleteMany({
+      where: { machineId, type: 'automation' },
     });
   }
 
@@ -311,6 +318,184 @@ async function insertReadingsInChunks(
   for (let i = 0; i < readings.length; i += CHUNK_SIZE) {
     await prisma.sensorReading.createMany({
       data: readings.slice(i, i + CHUNK_SIZE),
+    });
+  }
+}
+
+function generateScientificAutomationLogs({
+  machine,
+  batchId,
+  startDate,
+  endDate,
+  readings,
+}: {
+  machine: {
+    id: string;
+    name: string;
+    macAddress: string;
+    barangayId: string;
+  };
+  batchId: string;
+  startDate: Date;
+  endDate: Date;
+  readings: ReturnType<typeof generateScientificHourlyReadings>;
+}) {
+  const logs: {
+    id: string;
+    barangayId: string;
+    machineId: string;
+    batchId: string;
+    type: string;
+    severity: string;
+    title: string;
+    message: string;
+    metadata: {
+      eventType: string;
+      macAddress: string;
+      durationMinutes?: number;
+      targetMoisture?: number;
+      until: string;
+    };
+    isRead: boolean;
+    createdAt: Date;
+  }[] = [];
+
+  const startMs = startDate.getTime();
+  const endMs = endDate.getTime();
+  const machineLabel = machine.name || 'Machine';
+
+  // 1. Air blower cycles aligned to aerobic O2 / CO2 demand
+  let cursorMs = startMs + 30 * MINUTE_MS;
+  while (cursorMs <= endMs) {
+    const elapsedDays = (cursorMs - startMs) / DAY_MS;
+    const schedule =
+      elapsedDays < 2
+        ? { stepHours: 6, onMin: 5, offMin: 15 }
+        : elapsedDays < 9
+          ? { stepHours: 3, onMin: 10, offMin: 10 }
+          : elapsedDays < 14
+            ? { stepHours: 6, onMin: 5, offMin: 20 }
+            : { stepHours: 12, onMin: 5, offMin: 30 };
+
+    const jitterMs = Math.round((Math.random() - 0.5) * 16 * MINUTE_MS);
+    const onMs = clamp(startMs, endMs, cursorMs + jitterMs);
+
+    logs.push({
+      id: generateId('NT'),
+      barangayId: machine.barangayId,
+      machineId: machine.id,
+      batchId,
+      type: 'automation',
+      severity: 'info',
+      title: `${machineLabel}: Aeration Blower Started`,
+      message: `The air blower has been turned on and will be running for ${schedule.onMin} minutes.`,
+      metadata: {
+        eventType: 'blower_on',
+        macAddress: machine.macAddress,
+        durationMinutes: schedule.onMin,
+        until: `${schedule.onMin} min`,
+      },
+      isRead: true,
+      createdAt: new Date(onMs),
+    });
+
+    const offMs = onMs + schedule.onMin * MINUTE_MS;
+    if (offMs <= endMs) {
+      logs.push({
+        id: generateId('NT'),
+        barangayId: machine.barangayId,
+        machineId: machine.id,
+        batchId,
+        type: 'automation',
+        severity: 'info',
+        title: `${machineLabel}: Aeration Blower Stopped`,
+        message: `The air blower has been turned off and will be turned off for ${schedule.offMin} minutes.`,
+        metadata: {
+          eventType: 'blower_off',
+          macAddress: machine.macAddress,
+          durationMinutes: schedule.offMin,
+          until: `${schedule.offMin} min`,
+        },
+        isRead: true,
+        createdAt: new Date(offMs),
+      });
+    }
+
+    cursorMs += schedule.stepHours * HOUR_MS;
+  }
+
+  // 2. Sprinkler dosing pulses during Days 6-13.5 evaporative loss (none in Days 0-6 or Day 14+ curing)
+  let lastSprinklerMs = -Infinity;
+  for (const reading of readings) {
+    const recMs = reading.recordedAt.getTime();
+    const elapsedDays = (recMs - startMs) / DAY_MS;
+    if (elapsedDays < 6 || elapsedDays >= 13.5) continue;
+    if (recMs - lastSprinklerMs < 16 * HOUR_MS) continue;
+
+    const avgMoisture =
+      (reading.payload.moisture.left + reading.payload.moisture.right) / 2;
+    const triggerThreshold = elapsedDays < 9 ? 58.0 : 54.5;
+    const targetMoisture = elapsedDays < 9 ? 58 : 55;
+    if (avgMoisture > triggerThreshold) continue;
+
+    const onMs = Math.min(endMs, recMs + 4 * MINUTE_MS);
+    const pulseMin = Math.round(randomInRange(10, 16));
+    const offMs = onMs + pulseMin * MINUTE_MS;
+
+    logs.push({
+      id: generateId('NT'),
+      barangayId: machine.barangayId,
+      machineId: machine.id,
+      batchId,
+      type: 'automation',
+      severity: 'info',
+      title: `${machineLabel}: Sprinkler Dosing Started`,
+      message: `The sprinkler has been turned on and will be running until moisture hits ${targetMoisture}%.`,
+      metadata: {
+        eventType: 'sprinkler_on',
+        macAddress: machine.macAddress,
+        targetMoisture,
+        until: `${targetMoisture}%`,
+      },
+      isRead: true,
+      createdAt: new Date(onMs),
+    });
+
+    if (offMs <= endMs) {
+      logs.push({
+        id: generateId('NT'),
+        barangayId: machine.barangayId,
+        machineId: machine.id,
+        batchId,
+        type: 'automation',
+        severity: 'info',
+        title: `${machineLabel}: Sprinkler Dosing Stopped`,
+        message: `The sprinkler has been turned off as it already reached ${targetMoisture}%.`,
+        metadata: {
+          eventType: 'sprinkler_off',
+          macAddress: machine.macAddress,
+          targetMoisture,
+          until: `${targetMoisture}%`,
+        },
+        isRead: true,
+        createdAt: new Date(offMs),
+      });
+    }
+
+    lastSprinklerMs = onMs;
+  }
+
+  logs.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  return logs;
+}
+
+async function insertAutomationLogsInChunks(
+  logs: ReturnType<typeof generateScientificAutomationLogs>,
+) {
+  const CHUNK_SIZE = 250;
+  for (let i = 0; i < logs.length; i += CHUNK_SIZE) {
+    await prisma.notification.createMany({
+      data: logs.slice(i, i + CHUNK_SIZE),
     });
   }
 }
@@ -534,8 +719,16 @@ async function main() {
     stepIntervalHours: 1,
   });
   await insertReadingsInChunks(readings1);
+  const autoLogs1 = generateScientificAutomationLogs({
+    machine: machine1,
+    batchId: batch1.id,
+    startDate: m1StartDate,
+    endDate: now,
+    readings: readings1,
+  });
+  await insertAutomationLogsInChunks(autoLogs1);
   console.log(
-    `✅ ${machine1.name}: active batch ${batch1.id} (Day 7, 30.0 kg, ${readings1.length} hourly readings).`,
+    `✅ ${machine1.name}: active batch ${batch1.id} (Day 7, 30.0 kg, ${readings1.length} hourly readings, ${autoLogs1.length} automation logs).`,
   );
 
   // =========================================================================
@@ -601,8 +794,16 @@ async function main() {
     stepIntervalHours: 1,
   });
   await insertReadingsInChunks(readings2);
+  const autoLogs2 = generateScientificAutomationLogs({
+    machine: machine2,
+    batchId: batch2.id,
+    startDate: m2StartDate,
+    endDate: m2CompletionDate,
+    readings: readings2,
+  });
+  await insertAutomationLogsInChunks(autoLogs2);
   console.log(
-    `✅ ${machine2.name}: completed batch ${batch2.id} (Day 15 completed, 16.8 kg final, ${readings2.length} hourly readings).`,
+    `✅ ${machine2.name}: completed batch ${batch2.id} (Day 15 completed, 16.8 kg final, ${readings2.length} hourly readings, ${autoLogs2.length} automation logs).`,
   );
 
   // =========================================================================
@@ -676,8 +877,16 @@ async function main() {
     stepIntervalHours: 1,
   });
   await insertReadingsInChunks(readings4);
+  const autoLogs4 = generateScientificAutomationLogs({
+    machine: machine4,
+    batchId: batch4.id,
+    startDate: m4StartDate,
+    endDate: m4OfflineDate,
+    readings: readings4,
+  });
+  await insertAutomationLogsInChunks(autoLogs4);
   console.log(
-    `✅ ${machine4.name}: active batch ${batch4.id} (Day 16 cooling, last reading 3d ago, ${readings4.length} hourly readings).`,
+    `✅ ${machine4.name}: active batch ${batch4.id} (Day 16 cooling, last reading 3d ago, ${readings4.length} hourly readings, ${autoLogs4.length} automation logs).`,
   );
 
   console.log(
