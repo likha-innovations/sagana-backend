@@ -1,12 +1,12 @@
 # PostgreSQL & Prisma 7 Schema
 
-Sagana Backend uses **PostgreSQL** hosted on Neon, managed with **Prisma 7** and driver adapters for high connection efficiency.
+Sagana Backend uses **PostgreSQL** on Neon with **Prisma 7** and `@prisma/adapter-pg`.
 
 ---
 
-## 🗄️ Connection Pooling with `@prisma/adapter-pg`
+## Connection Pooling with `@prisma/adapter-pg`
 
-Rather than relying purely on Prisma's internal binary engine for connections, the backend utilizes `pg.Pool` coupled with `@prisma/adapter-pg` in [`PrismaService`](../../src/infrastructure/database/prisma.service.ts):
+[`PrismaService`](../../src/infrastructure/database/prisma.service.ts) uses `pg.Pool` with `@prisma/adapter-pg`:
 
 ```typescript
 @Injectable()
@@ -29,7 +29,9 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
 ---
 
-## 📐 Database Models & Entity Relationship
+## Database Models & Entity Relationship
+
+Machines use `M`-prefixed 6-character IDs and compost batches use `CBYYMM`-prefixed IDs (generated in `src/core/utils/ids.ts`). Other models use `cuid`.
 
 ```mermaid
 erDiagram
@@ -38,12 +40,10 @@ erDiagram
     users ||--o{ compost_batches : "operates"
     machines ||--o{ compost_batches : "runs"
     machines ||--o{ sensors : "equipped with"
-    machines ||--o{ telemetry_logs : "records"
     compost_batches ||--o{ batch_feedstocks : "includes"
     feedstocks ||--o{ batch_feedstocks : "categorizes"
     compost_batches ||--o{ composting_phases : "progresses through"
     compost_batches ||--o{ sensor_readings : "captures"
-    sensors ||--o{ sensor_readings : "measures"
     barangays ||--o{ notifications : "targets"
     users ||--o{ notifications : "receives"
     machines ||--o{ notifications : "triggers"
@@ -63,39 +63,31 @@ erDiagram
         string fullName "Optional"
         datetime birthday "Optional"
         string email UK
-        string role "operator"
+        string role "operator | admin"
         string status "active"
         string verificationStatus "unverified | verified"
         datetime createdAt
     }
 
     machines {
-        string id PK "cuid"
+        string id PK "M-prefixed 6-char ID"
         string barangayId FK
         string macAddress UK "Physical MAC"
         string name "Display name"
         string status "offline | active"
         string wifiSsid "Optional"
+        json liveState "Latest live MQTT state (optional)"
         datetime lastSeen
         datetime createdAt
         datetime removedAt "Nullable (soft delete)"
     }
 
-    telemetry_logs {
-        string id PK "cuid"
-        string machineId FK
-        string macAddress
-        json payload "Raw MQTT readings"
-        datetime recordedAt
-    }
-
     compost_batches {
-        string id PK "cuid"
+        string id PK "CBYYMM-prefixed ID"
         string machineId FK
         string userId FK
         float totalWeight "Total biomass kg"
         float finalWeight "Harvest yield kg (optional)"
-        string batchCode UK
         datetime startDate
         datetime completionDate
         string status "active | completed"
@@ -135,9 +127,8 @@ erDiagram
 
     sensor_readings {
         string id PK "cuid"
-        string sensorId FK
         string batchId FK
-        float value
+        json payload "Normalized sensor JSON"
         datetime recordedAt "Recorded timestamp"
     }
 
@@ -147,14 +138,14 @@ erDiagram
         string userId FK "Nullable (null = barangay-wide broadcast)"
         string machineId FK "Nullable"
         string batchId FK "Nullable"
+        string type "Alert or automation type"
+        string severity "info | warning | critical"
         string title "Alert headline"
-        string message "Descriptive notification body"
-        string type "INFO | SUCCESS | WARNING | CRITICAL"
+        string message "Notification body"
+        json metadata "Structured payload"
         boolean isRead "Read status flag"
         datetime readAt "Timestamp of acknowledgement"
-        json metadata "Arbitrary structured payload"
         datetime createdAt
-        datetime updatedAt
     }
 ```
 

@@ -2,9 +2,9 @@
 
 ---
 
-## 🚀 Environment Setup
+## Environment Setup
 
-Create a `.env` file in the root of `sagana-backend/` based on `.env.example`:
+Create a `.env` file in `sagana-backend/` based on `.env.example`:
 
 ```ini
 # PostgreSQL Database Connection URL (e.g. Neon)
@@ -20,7 +20,7 @@ PORT=3000
 
 ---
 
-## 💻 Running the Application
+## Running the Application
 
 ### 1. Install Dependencies
 ```bash
@@ -35,7 +35,7 @@ pnpm run start
 # Or with debug flags
 pnpm run start:debug
 ```
-The server will start on `http://localhost:3000` with hot-reload enabled.
+The server starts on `http://localhost:3000` with hot-reload enabled.
 
 ### 3. Open API Documentation
 * **Swagger UI:** `http://localhost:3000/docs`
@@ -44,7 +44,7 @@ The server will start on `http://localhost:3000` with hot-reload enabled.
 ```bash
 pnpm run docs:dev
 ```
-The documentation hub will open on `http://localhost:5173`.
+The documentation site opens on `http://localhost:5173`.
 
 ### 5. Maintenance & Seeding Scripts
 ```bash
@@ -57,9 +57,9 @@ pnpm run delete:machines
 
 ---
 
-## 🧪 Testing with Bruno
+## Testing with Bruno
 
-The repository contains pre-configured [Bruno](https://www.usebruno.com/) request collections under the [`bruno/`](../../bruno/) directory:
+Pre-configured [Bruno](https://www.usebruno.com/) request collections live in [`bruno/`](../../bruno/):
 
 ```
 bruno/
@@ -76,12 +76,12 @@ bruno/
 
 ### Setting up Environment Variables in Bruno
 1. Open Bruno and choose **Open Collection**.
-2. Select the `sagana-backend/bruno` folder.
-3. Select the `Local` environment (pre-configured with `baseUrl = http://localhost:3000`) and set `token` to your Clerk JWT.
+2. Select `sagana-backend/bruno`.
+3. Select the `Local` environment (`baseUrl = http://localhost:3000`) and set `token` to your Clerk JWT.
 
 ---
 
-## 🧪 Running Automated Tests
+## Running Automated Tests
 
 ```bash
 # Unit tests

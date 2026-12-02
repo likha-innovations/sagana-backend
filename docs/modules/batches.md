@@ -1,10 +1,10 @@
 # Batches & Sensor History
 
-The **Batches Module** manages composting batch lifecycles, feedstock composition ratios, output yields, and historical sensor time-series telemetry across barangay-scoped machines.
+The Batches module tracks composting batch lifecycles, feedstock weights, harvest yields, and historical sensor readings for barangay-scoped machines.
 
 ---
 
-## 📍 Endpoints Overview
+## Endpoints Overview
 
 All routes require Bearer token authentication and operate strictly on non-removed machines within the authenticated operator's assigned barangay. Batch or machine identifiers outside that scope return `404 Not Found`.
 
@@ -31,10 +31,9 @@ Lists all composting batches for machines belonging to the user's assigned baran
     "success": true,
     "data": [
       {
-        "id": "cm1batch01",
-        "machineId": "cm1machine01",
+        "id": "CB2610AB12CD",
+        "machineId": "M123456",
         "userId": "user_2xABC123",
-        "batchCode": "BATCH-123e4567-e89b-42d3-a456-426614174000",
         "status": "completed",
         "startDate": "2026-10-01T00:00:00.000Z",
         "completionDate": "2026-10-10T00:00:00.000Z",
