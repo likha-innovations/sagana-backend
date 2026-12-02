@@ -50,6 +50,7 @@ Shared infrastructure utilities that do not belong to any specific business doma
 * **`logger/logger.service.ts`**: Custom console and asynchronous file logging with `Asia/Manila` timezones.
 * **`swagger/examples.ts`**: Standardized Swagger schemas, DTOs, and error response examples.
 * **`types/auth.types.ts`**: `RequestUser` interface (`id`, `role`, `barangayId`, `status`) and Express `Request` type augmentation.
+* **`utils/ids.ts`**: Generates prefixed IDs (`M` + 6 chars for machines, `CBYYMM` + 6 chars for batches) with unique-constraint retry.
 
 ---
 

@@ -1,22 +1,24 @@
 # Machines & Hardware Management
 
-The **Machines Module** manages AIVSP composting hardware units, device registration, network configuration, and barangay-scoped access control.
+The Machines module manages AIVSP composting units, device registration, Wi-Fi config, automation logs, and barangay-scoped access control.
 
 ---
 
-## 📍 Endpoints Overview
+## Endpoints Overview
 
-All machine endpoints require authentication and are scoped to the authenticated operator's assigned barangay.
+All machine endpoints require authentication and are scoped to the operator's assigned barangay.
 
-Machine request and response properties use camelCase. Registration requires `macAddress` and `wifiSsid`; older clients sending `mac_address` and `wifi_ssid` must update. Database column mappings and real-time event payloads are unchanged.
+Machine request and response properties use camelCase.
 
 | Method | Endpoint | Protected | Description |
 | :--- | :--- | :---: | :--- |
-| **`GET`** | `/machines` | 🔒 Yes | Lists all non-removed machines in the user's barangay. |
-| **`GET`** | `/machines/:id` | 🔒 Yes | Retrieves details of a specific machine by ID. |
-| **`POST`** | `/machines/register` | 🔒 Yes | Registers a new machine or re-provisions an existing device. |
-| **`PATCH`** | `/machines/:id` | 🔒 Yes | Updates machine display name or Wi-Fi SSID. |
-| **`DELETE`** | `/machines/:id` | 🔒 Yes | Soft-removes a machine (`removedAt` timestamp set). |
+| **`GET`** | `/machines` | Yes | Lists all non-removed machines in the user's barangay. |
+| **`GET`** | `/machines/:id` | Yes | Retrieves details of a specific machine by ID. |
+| **`GET`** | `/machines/:id/overview` | Yes | Returns active batch summary and live automation state (`aeration`, `sprinkler`). |
+| **`GET`** | `/machines/:id/automation-logs` | Yes | Lists historical automation and actuator events (supports `batchId`, `type`, date range, and `offset`/`limit` pagination). |
+| **`POST`** | `/machines/register` | Yes | Registers a new machine or re-provisions an existing device. |
+| **`PATCH`** | `/machines/:id` | Yes | Updates machine display name or Wi-Fi SSID. |
+| **`DELETE`** | `/machines/:id` | Yes | Soft-removes a machine (`removedAt` timestamp set) and sends `FACTORY_RESET`. |
 
 ---
 
@@ -66,7 +68,7 @@ Registers an AIVSP machine using its physical hardware MAC address and initial W
   ```typescript
   {
     macAddress: string; // Valid MAC format (XX:XX:XX:XX:XX:XX)
-    name: string;        // 1-50 characters
+    name?: string;      // Optional on re-provision (1-50 characters); preserves existing name if omitted
     wifiSsid: string;   // Required Wi-Fi SSID
   }
   ```
@@ -78,10 +80,10 @@ Registers an AIVSP machine using its physical hardware MAC address and initial W
     "wifiSsid": "Community-Mesh"
   }
   ```
-* **Success Response (201 Created):** Returns the created machine entity.
-* **Re-provisioning Behavior:** If the MAC address already exists in the *same* barangay, the record is updated, `removedAt` is reset to `null`, and `status` is restored to `active`.
+* **Success Response (201 Created):** Returns the created machine entity. Newly registered machines start with `status: 'offline'` until MQTT connects.
+* **Re-provisioning Behavior:** If the MAC address already exists in the *same* barangay, the record is updated, `removedAt` is reset to `null`, and existing `name` is preserved when `name` is omitted.
 * **Conflict (409 Conflict):** Returned if the machine is already registered to a *different* barangay.
-* **Real-time Broadcast:** Emits `machine_added` on the `/telemetry` Socket.IO namespace to synchronize connected mobile clients instantly.
+* **Real-time Broadcast:** Emits `machine_added` on the `/telemetry` Socket.IO namespace.
 
 ---
 
@@ -96,7 +98,7 @@ Updates machine name or Wi-Fi SSID.
     wifiSsid?: string; // Optional
   }
   ```
-* **Downlink Hardware Sync:** When `name` is changed, backend immediately publishes an MQTT command to `sagana/devices/<macAddress>/commands`:
+* **Downlink Hardware Sync:** When `name` is changed, backend publishes an MQTT command to `sagana/devices/<macAddress>/commands`:
   ```json
   {
     "action": "SET_NAME",
@@ -108,7 +110,7 @@ Updates machine name or Wi-Fi SSID.
 ---
 
 ### 5. `DELETE /machines/:id`
-Performs a soft-delete by setting `removedAt = new Date()` and `status = 'inactive'`.
+Soft-deletes a machine by setting `removedAt = new Date()` and `status = 'inactive'`, and publishes `FACTORY_RESET` to `sagana/devices/<macAddress>/commands`. Returns `409 Conflict` if the machine has an active compost batch.
 
 * **Headers:** `Authorization: Bearer <clerk_session_token>`
 * **Success Response (200 OK):**
@@ -126,9 +128,9 @@ Performs a soft-delete by setting `removedAt = new Date()` and `status = 'inacti
 
 ---
 
-## ⚡ Real-Time Socket.IO Synchronization
+## Real-Time Socket.IO Synchronization
 
-The `MachinesService` integrates with `TelemetryGateway` to broadcast instant updates to mobile applications:
+`MachinesService` uses `TelemetryGateway` to broadcast machine changes:
 
 | Event | Emitted When | Payload Shape |
 | :--- | :--- | :--- |
@@ -138,9 +140,9 @@ The `MachinesService` integrates with `TelemetryGateway` to broadcast instant up
 
 ---
 
-## 🛠️ Maintenance: Hard-Delete Script
+## Maintenance: Hard-Delete Script
 
-For test/development cleanup or administrative device resets, a maintenance script is available:
+For test/development cleanup or device resets, run:
 
 ```bash
 # Delete pre-configured target MACs
@@ -150,12 +152,11 @@ pnpm run delete:machines
 pnpm run delete:machines 20:50:0D:E6:C0:3C 38:3E:51:CB:05:74
 ```
 
-The script runs a single PostgreSQL transaction that cascadingly deletes all related records:
+The script runs a PostgreSQL transaction that deletes related records in order:
 1. `sensor_readings`
 2. `sensors`
 3. `batch_feedstocks`
 4. `composting_phases`
 5. `compost_batches`
-6. `telemetry_logs`
-7. `machines`
+6. `machines`
 
