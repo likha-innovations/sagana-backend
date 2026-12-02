@@ -2,20 +2,144 @@ import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { generateBatchId, generateId } from '../src/core/utils/ids';
-import { seedBarangays } from './seed-barangays';
+import { seedBarangayCodes } from './seed-barangays';
 
 const connectionString = `${process.env.DATABASE_URL}`;
 const pool = new Pool({ connectionString });
 const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 
-// Standard sensor configurations
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+const DEFAULT_SEED_BARANGAY_ID = 'brgy_176';
+
+// Standard sensor configurations for canonical demo machines
 const SENSOR_CONFIGS = [
   { type: 'temperature', unit: '°C', location: 'core' },
   { type: 'moisture', unit: '%', location: 'chamber' },
   { type: 'oxygen', unit: '%', location: 'aeration' },
   { type: 'co2', unit: 'ppm', location: 'exhaust' },
 ];
+
+// Piecewise-linear scientific [min, max] threshold bands by elapsed composting day (t >= 0).
+// Day 0-2: Mesophilic | Day 2-14: Thermophilic + turning spikes | Day 14+: Cooling/Curing
+type ThresholdBand = readonly [day: number, min: number, max: number];
+
+const CORE_TEMP_BANDS: readonly ThresholdBand[] = [
+  [0, 34.0, 38.0],
+  [1, 39.0, 44.0],
+  [2, 44.0, 50.0],
+  [3, 53.0, 58.5],
+  [5, 48.0, 53.0],
+  [7, 52.5, 58.0],
+  [9, 40.0, 46.0],
+  [10, 34.0, 39.0],
+  [12, 32.0, 36.5],
+  [14, 30.0, 34.5],
+  [15, 29.0, 33.5],
+  [18, 28.0, 32.0],
+  [21, 26.5, 30.5],
+  [35, 25.5, 29.5],
+];
+
+const AMBIENT_TEMP_BANDS: readonly ThresholdBand[] = [
+  [0, 24.5, 28.5],
+  [7, 25.0, 29.5],
+  [14, 24.0, 28.0],
+  [21, 23.5, 27.5],
+  [35, 23.0, 27.0],
+];
+
+const OXYGEN_BANDS: readonly ThresholdBand[] = [
+  [0, 12.0, 14.5],
+  [1, 16.0, 18.5],
+  [2, 15.5, 18.0],
+  [3, 15.0, 17.5],
+  [5, 15.5, 18.0],
+  [7, 14.0, 16.8],
+  [9, 16.2, 18.6],
+  [10, 17.0, 19.2],
+  [14, 17.5, 19.6],
+  [16, 18.0, 20.2],
+  [21, 18.8, 20.9],
+  [35, 19.2, 21.0],
+];
+
+const CO2_BANDS: readonly ThresholdBand[] = [
+  [0, 550, 800],
+  [1, 900, 1250],
+  [2, 1200, 1550],
+  [3, 1700, 2200],
+  [5, 1400, 1800],
+  [7, 1800, 2300],
+  [9, 1100, 1550],
+  [10, 850, 1250],
+  [14, 600, 880],
+  [15, 520, 760],
+  [18, 440, 640],
+  [21, 420, 580],
+  [35, 410, 540],
+];
+
+const MOISTURE_BANDS: readonly ThresholdBand[] = [
+  [0, 58.5, 63.0],
+  [4, 57.5, 62.0],
+  [6, 58.0, 62.0],
+  [9, 53.0, 58.0],
+  [11, 49.5, 54.5],
+  [13, 46.5, 51.5],
+  [14, 45.0, 50.0],
+  [15, 44.0, 49.0],
+  [16, 43.5, 48.0],
+  [18, 42.5, 46.5],
+  [21, 42.0, 46.0],
+  [35, 41.5, 45.5],
+];
+
+function interpolateBand(
+  bands: readonly ThresholdBand[],
+  day: number,
+): { min: number; max: number } {
+  if (day <= bands[0][0]) return { min: bands[0][1], max: bands[0][2] };
+  const last = bands[bands.length - 1];
+  if (day >= last[0]) return { min: last[1], max: last[2] };
+
+  for (let i = 0; i < bands.length - 1; i++) {
+    const [d0, min0, max0] = bands[i];
+    const [d1, min1, max1] = bands[i + 1];
+    if (day >= d0 && day <= d1) {
+      const ratio = (day - d0) / (d1 - d0);
+      return {
+        min: min0 + (min1 - min0) * ratio,
+        max: max0 + (max1 - max0) * ratio,
+      };
+    }
+  }
+  return { min: last[1], max: last[2] };
+}
+
+function randomInRange(min: number, max: number): number {
+  return min + Math.random() * (max - min);
+}
+
+function stepWithinBand(
+  prev: number | null,
+  band: { min: number; max: number },
+  smoothing = 0.6,
+): number {
+  const sample = randomInRange(band.min, band.max);
+  if (prev === null) return sample;
+  return clamp(band.min, band.max, prev * smoothing + sample * (1 - smoothing));
+}
+
+function clamp(min: number, max: number, value: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
+}
 
 async function purgeMachineData(machineId: string) {
   const batches = await prisma.compostBatch.findMany({
@@ -25,6 +149,11 @@ async function purgeMachineData(machineId: string) {
   const batchIds = batches.map((b) => b.id);
 
   if (batchIds.length > 0) {
+    await prisma.notification.deleteMany({
+      where: {
+        OR: [{ batchId: { in: batchIds } }, { machineId, type: 'automation' }],
+      },
+    });
     await prisma.sensorReading.deleteMany({
       where: { batchId: { in: batchIds } },
     });
@@ -37,77 +166,56 @@ async function purgeMachineData(machineId: string) {
     await prisma.compostBatch.deleteMany({
       where: { id: { in: batchIds } },
     });
+  } else {
+    await prisma.notification.deleteMany({
+      where: { machineId, type: 'automation' },
+    });
   }
 
-  // Purge legacy o2 sensor records to prevent duplicate sensor entries
   await prisma.sensor.deleteMany({
     where: { machineId, sensorType: 'o2' },
   });
-
-  // Purge any sensor readings for this machine's batches
-  if (batchIds.length > 0) {
-    await prisma.sensorReading.deleteMany({
-      where: { batchId: { in: batchIds } },
-    });
-  }
 }
 
-async function ensureSensors(machineId: string): Promise<Record<string, string>> {
-  const sensorMap: Record<string, string> = {};
+async function ensureSensors(machineId: string) {
   for (const conf of SENSOR_CONFIGS) {
     const existing = await prisma.sensor.findFirst({
       where: { machineId, sensorType: conf.type },
     });
-    const sensor = existing
-      ? await prisma.sensor.update({
-          where: { id: existing.id },
-          data: {
-            unit: conf.unit,
-            location: conf.location,
-            status: 'active',
-          },
-        })
-      : await prisma.sensor.create({
-          data: {
-            id: generateId('SN'),
-            machineId,
-            sensorType: conf.type,
-            unit: conf.unit,
-            location: conf.location,
-            status: 'active',
-          },
-        });
-    sensorMap[conf.type] = sensor.id;
+    if (existing) {
+      await prisma.sensor.update({
+        where: { id: existing.id },
+        data: {
+          unit: conf.unit,
+          location: conf.location,
+          status: 'active',
+        },
+      });
+    } else {
+      await prisma.sensor.create({
+        data: {
+          id: generateId('SN'),
+          machineId,
+          sensorType: conf.type,
+          unit: conf.unit,
+          location: conf.location,
+          status: 'active',
+        },
+      });
+    }
   }
-  return sensorMap;
 }
 
-interface PhaseDefinition {
-  name: string;
-  timestamp: Date;
-}
-
-interface LatestTargets {
-  temperature: number;
-  moisture: number;
-  oxygen: number;
-  co2: number;
-}
-
-function generatePhaseAwareReadings({
+function generateScientificHourlyReadings({
   batchId,
   startDate,
   endDate,
-  phases,
-  stepIntervalHours = 2,
-  latestTargets,
+  stepIntervalHours = 1,
 }: {
   batchId: string;
   startDate: Date;
   endDate: Date;
-  phases: PhaseDefinition[];
   stepIntervalHours?: number;
-  latestTargets?: LatestTargets;
 }) {
   const readings: {
     id: string;
@@ -122,100 +230,79 @@ function generatePhaseAwareReadings({
     };
   }[] = [];
 
-  const PHASE_TARGETS = {
-    mesophilic: {
-      temperature: { min: 35.0, max: 45.0 },
-      moisture: { min: 55.0, max: 65.0 },
-      oxygen: { min: 12.0, max: 18.0 },
-      co2: { min: 400.0, max: 600.0 },
-    },
-    thermophilic: {
-      temperature: { min: 55.0, max: 65.0 },
-      moisture: { min: 50.0, max: 60.0 },
-      oxygen: { min: 10.0, max: 15.0 },
-      co2: { min: 600.0, max: 800.0 },
-    },
-    cooling: {
-      temperature: { min: 25.0, max: 35.0 },
-      moisture: { min: 40.0, max: 50.0 },
-      oxygen: { min: 16.0, max: 20.0 },
-      co2: { min: 400.0, max: 500.0 },
-    },
-  };
+  const stepMs = stepIntervalHours * HOUR_MS;
+  const startMs = startDate.getTime();
+  const endMs = endDate.getTime();
 
-  const getPhaseTargets = (t: Date) => {
-    let activePhase = phases[0]?.name?.toLowerCase() || 'mesophilic';
-    for (const p of phases) {
-      if (t.getTime() >= p.timestamp.getTime()) {
-        activePhase = p.name.toLowerCase();
-      }
-    }
-    if (activePhase.includes('thermo')) return PHASE_TARGETS.thermophilic;
-    if (activePhase.includes('cool')) return PHASE_TARGETS.cooling;
-    return PHASE_TARGETS.mesophilic;
-  };
-
-  const stepIntervalMs = stepIntervalHours * 60 * 60 * 1000;
   const timestamps: Date[] = [];
-  let curr = startDate.getTime();
-  const end = endDate.getTime();
-
-  while (curr < end) {
+  for (let curr = startMs; curr < endMs; curr += stepMs) {
     timestamps.push(new Date(curr));
-    curr += stepIntervalMs;
   }
-  if (timestamps.length === 0 || timestamps[timestamps.length - 1].getTime() !== end) {
-    timestamps.push(new Date(end));
+  if (
+    timestamps.length === 0 ||
+    timestamps[timestamps.length - 1].getTime() !== endMs
+  ) {
+    timestamps.push(new Date(endMs));
   }
+
+  let prevCoreTemp: number | null = null;
+  let prevAmbientTemp: number | null = null;
+  let prevMoisture: number | null = null;
+  let prevOxygen: number | null = null;
+  let prevCo2: number | null = null;
 
   for (let i = 0; i < timestamps.length; i++) {
     const timestamp = timestamps[i];
-    const isLatest = i === timestamps.length - 1;
-    const targets = getPhaseTargets(timestamp);
+    const elapsedDays = (timestamp.getTime() - startMs) / DAY_MS;
 
-    const flat = {
-      temperature: 0,
-      moisture: 0,
-      oxygen: 0,
-      co2: 0,
-    };
+    const coreTemp = stepWithinBand(
+      prevCoreTemp,
+      interpolateBand(CORE_TEMP_BANDS, elapsedDays),
+    );
+    const ambientTemp = stepWithinBand(
+      prevAmbientTemp,
+      interpolateBand(AMBIENT_TEMP_BANDS, elapsedDays),
+    );
+    const moisture = stepWithinBand(
+      prevMoisture,
+      interpolateBand(MOISTURE_BANDS, elapsedDays),
+    );
+    const oxygen = stepWithinBand(
+      prevOxygen,
+      interpolateBand(OXYGEN_BANDS, elapsedDays),
+    );
+    const co2Raw = stepWithinBand(
+      prevCo2,
+      interpolateBand(CO2_BANDS, elapsedDays),
+    );
 
-    for (const conf of SENSOR_CONFIGS) {
-      const typeKey = conf.type as keyof LatestTargets;
-      let val: number;
+    prevCoreTemp = coreTemp;
+    prevAmbientTemp = ambientTemp;
+    prevMoisture = moisture;
+    prevOxygen = oxygen;
+    prevCo2 = co2Raw;
 
-      if (isLatest && latestTargets && latestTargets[typeKey] !== undefined) {
-        val = latestTargets[typeKey];
-      } else {
-        const targetRange = targets[typeKey];
-        const span = targetRange.max - targetRange.min;
-        const variance = (Math.random() - 0.5) * span * 0.4;
-        val = parseFloat((targetRange.min + span * 0.5 + variance).toFixed(1));
-      }
+    const ambientHumidity = clamp(45, 92, moisture + randomInRange(8.0, 15.0));
 
-      flat[typeKey] = val;
-    }
-
-    const round1 = (n: number) => parseFloat(n.toFixed(1));
     readings.push({
       id: generateId('RD'),
       batchId,
       recordedAt: timestamp,
       payload: {
-        oxygen: flat.oxygen,
-        co2: Math.round(flat.co2),
+        oxygen: round1(oxygen),
+        co2: Math.round(co2Raw),
         ambient: {
-          temperature: round1(flat.temperature - 8.5),
-          humidity: round1(Math.min(95, flat.moisture + 8.0)),
+          temperature: round1(ambientTemp),
+          humidity: round1(ambientHumidity),
         },
         temperature: {
-          left: flat.temperature,
-          middle: round1(flat.temperature + 0.4),
-          right: round1(flat.temperature - 0.4),
+          left: round1(coreTemp + randomInRange(-0.8, 0.8)),
+          middle: round1(coreTemp + randomInRange(0.0, 1.0)),
+          right: round1(coreTemp + randomInRange(-1.0, 0.2)),
         },
         moisture: {
-          left: flat.moisture,
-          right: flat.moisture,
+          left: round1(moisture + randomInRange(-0.8, 0.8)),
+          right: round1(moisture + randomInRange(-0.8, 0.8)),
         },
       },
     });
@@ -224,45 +311,235 @@ function generatePhaseAwareReadings({
   return readings;
 }
 
+async function insertReadingsInChunks(
+  readings: ReturnType<typeof generateScientificHourlyReadings>,
+) {
+  const CHUNK_SIZE = 250;
+  for (let i = 0; i < readings.length; i += CHUNK_SIZE) {
+    await prisma.sensorReading.createMany({
+      data: readings.slice(i, i + CHUNK_SIZE),
+    });
+  }
+}
+
+function generateScientificAutomationLogs({
+  machine,
+  batchId,
+  startDate,
+  endDate,
+  readings,
+}: {
+  machine: {
+    id: string;
+    name: string;
+    macAddress: string;
+    barangayId: string;
+  };
+  batchId: string;
+  startDate: Date;
+  endDate: Date;
+  readings: ReturnType<typeof generateScientificHourlyReadings>;
+}) {
+  const logs: {
+    id: string;
+    barangayId: string;
+    machineId: string;
+    batchId: string;
+    type: string;
+    severity: string;
+    title: string;
+    message: string;
+    metadata: {
+      eventType: string;
+      macAddress: string;
+      durationMinutes?: number;
+      targetMoisture?: number;
+      until: string;
+    };
+    isRead: boolean;
+    createdAt: Date;
+  }[] = [];
+
+  const startMs = startDate.getTime();
+  const endMs = endDate.getTime();
+  const machineLabel = machine.name || 'Machine';
+
+  // 1. Air blower cycles aligned to aerobic O2 / CO2 demand
+  let cursorMs = startMs + 30 * MINUTE_MS;
+  while (cursorMs <= endMs) {
+    const elapsedDays = (cursorMs - startMs) / DAY_MS;
+    const schedule =
+      elapsedDays < 2
+        ? { stepHours: 6, onMin: 5, offMin: 15 }
+        : elapsedDays < 9
+          ? { stepHours: 3, onMin: 10, offMin: 10 }
+          : elapsedDays < 14
+            ? { stepHours: 6, onMin: 5, offMin: 20 }
+            : { stepHours: 12, onMin: 5, offMin: 30 };
+
+    const jitterMs = Math.round((Math.random() - 0.5) * 16 * MINUTE_MS);
+    const onMs = clamp(startMs, endMs, cursorMs + jitterMs);
+
+    logs.push({
+      id: generateId('NT'),
+      barangayId: machine.barangayId,
+      machineId: machine.id,
+      batchId,
+      type: 'automation',
+      severity: 'info',
+      title: `${machineLabel}: Aeration Blower Started`,
+      message: `The air blower has been turned on and will be running for ${schedule.onMin} minutes.`,
+      metadata: {
+        eventType: 'blower_on',
+        macAddress: machine.macAddress,
+        durationMinutes: schedule.onMin,
+        until: `${schedule.onMin} min`,
+      },
+      isRead: true,
+      createdAt: new Date(onMs),
+    });
+
+    const offMs = onMs + schedule.onMin * MINUTE_MS;
+    if (offMs <= endMs) {
+      logs.push({
+        id: generateId('NT'),
+        barangayId: machine.barangayId,
+        machineId: machine.id,
+        batchId,
+        type: 'automation',
+        severity: 'info',
+        title: `${machineLabel}: Aeration Blower Stopped`,
+        message: `The air blower has been turned off and will be turned off for ${schedule.offMin} minutes.`,
+        metadata: {
+          eventType: 'blower_off',
+          macAddress: machine.macAddress,
+          durationMinutes: schedule.offMin,
+          until: `${schedule.offMin} min`,
+        },
+        isRead: true,
+        createdAt: new Date(offMs),
+      });
+    }
+
+    cursorMs += schedule.stepHours * HOUR_MS;
+  }
+
+  // 2. Sprinkler dosing pulses during Days 6-13.5 evaporative loss (none in Days 0-6 or Day 14+ curing)
+  let lastSprinklerMs = -Infinity;
+  for (const reading of readings) {
+    const recMs = reading.recordedAt.getTime();
+    const elapsedDays = (recMs - startMs) / DAY_MS;
+    if (elapsedDays < 6 || elapsedDays >= 13.5) continue;
+    if (recMs - lastSprinklerMs < 16 * HOUR_MS) continue;
+
+    const avgMoisture =
+      (reading.payload.moisture.left + reading.payload.moisture.right) / 2;
+    const triggerThreshold = elapsedDays < 9 ? 58.0 : 54.5;
+    const targetMoisture = elapsedDays < 9 ? 58 : 55;
+    if (avgMoisture > triggerThreshold) continue;
+
+    const onMs = Math.min(endMs, recMs + 4 * MINUTE_MS);
+    const pulseMin = Math.round(randomInRange(10, 16));
+    const offMs = onMs + pulseMin * MINUTE_MS;
+
+    logs.push({
+      id: generateId('NT'),
+      barangayId: machine.barangayId,
+      machineId: machine.id,
+      batchId,
+      type: 'automation',
+      severity: 'info',
+      title: `${machineLabel}: Sprinkler Dosing Started`,
+      message: `The sprinkler has been turned on and will be running until moisture hits ${targetMoisture}%.`,
+      metadata: {
+        eventType: 'sprinkler_on',
+        macAddress: machine.macAddress,
+        targetMoisture,
+        until: `${targetMoisture}%`,
+      },
+      isRead: true,
+      createdAt: new Date(onMs),
+    });
+
+    if (offMs <= endMs) {
+      logs.push({
+        id: generateId('NT'),
+        barangayId: machine.barangayId,
+        machineId: machine.id,
+        batchId,
+        type: 'automation',
+        severity: 'info',
+        title: `${machineLabel}: Sprinkler Dosing Stopped`,
+        message: `The sprinkler has been turned off as it already reached ${targetMoisture}%.`,
+        metadata: {
+          eventType: 'sprinkler_off',
+          macAddress: machine.macAddress,
+          targetMoisture,
+          until: `${targetMoisture}%`,
+        },
+        isRead: true,
+        createdAt: new Date(offMs),
+      });
+    }
+
+    lastSprinklerMs = onMs;
+  }
+
+  logs.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  return logs;
+}
+
+async function insertAutomationLogsInChunks(
+  logs: ReturnType<typeof generateScientificAutomationLogs>,
+) {
+  const CHUNK_SIZE = 250;
+  for (let i = 0; i < logs.length; i += CHUNK_SIZE) {
+    await prisma.notification.createMany({
+      data: logs.slice(i, i + CHUNK_SIZE),
+    });
+  }
+}
+
 async function main() {
   console.log('--- Starting Seed ---');
 
-  // 1. Sanitize any legacy whitespace in machine statuses
-  console.log('1. Sanitizing status whitespace formatting across machines...');
-  try {
-    await prisma.$executeRawUnsafe(
-      `UPDATE machines SET status = TRIM(status) WHERE status != TRIM(status)`,
-    );
-  } catch (err) {
-    console.warn('Could not run raw whitespace cleanup:', err);
-  }
+  // 1. Ensure missing Barangays (170-180) and missing codes only; never overwrite existing rows
+  console.log('1. Ensuring Barangays 170-180 and missing codes...');
+  const barangays = Array.from({ length: 11 }, (_, i) => ({
+    id: `brgy_${170 + i}`,
+    name: `Barangay ${170 + i}`,
+  }));
+  await prisma.barangay.createMany({
+    data: barangays,
+    skipDuplicates: true,
+  });
+  await seedBarangayCodes(prisma);
 
-  // 2. Seed Barangays and codes
-  console.log('2. Seeding Barangays 170-180 and codes...');
-  await seedBarangays(prisma);
-
-  // 3. Fetch default operator user
-  console.log('3. Resolving target operator user...');
-  const existingUser = await prisma.user.findFirst();
+  // 2. Resolve an existing operator user read-only (never mutate users)
+  console.log('2. Resolving target operator user (read-only)...');
+  const existingUser =
+    (await prisma.user.findFirst({
+      where: { barangayId: DEFAULT_SEED_BARANGAY_ID },
+      orderBy: { createdAt: 'asc' },
+    })) ??
+    (await prisma.user.findFirst({
+      where: { barangayId: { not: null } },
+      orderBy: { createdAt: 'asc' },
+    })) ??
+    (await prisma.user.findFirst({ orderBy: { createdAt: 'asc' } }));
   if (!existingUser) {
     console.warn(
       '⚠️ No user found in database. Please register at least one user before running batch seed.',
     );
     return;
   }
-  const operatorBarangayId = existingUser.barangayId || 'brgy_176';
-  if (!existingUser.barangayId) {
-    await prisma.user.update({
-      where: { id: existingUser.id },
-      data: { barangayId: operatorBarangayId },
-    });
-  }
+  const seedBarangayId = existingUser.barangayId || DEFAULT_SEED_BARANGAY_ID;
   console.log(
-    `Using operator: ${existingUser.fullName || existingUser.id} (${operatorBarangayId})`,
+    `Using operator: ${existingUser.fullName || existingUser.id} (${seedBarangayId})`,
   );
 
-  // 4. Seed Feedstocks Catalog
-  console.log('4. Seeding Feedstocks Catalog...');
+  // 3. Ensure standard Feedstocks exist without overwriting existing rows
+  console.log('3. Ensuring Feedstocks catalog...');
   const feedstocksData = [
     {
       id: 'FS2VG4KR',
@@ -301,20 +578,13 @@ async function main() {
       description: 'Cooked food scraps and leftover meal waste',
     },
   ];
+  await prisma.feedstock.createMany({
+    data: feedstocksData,
+    skipDuplicates: true,
+  });
 
-  for (const item of feedstocksData) {
-    await prisma.feedstock.upsert({
-      where: { id: item.id },
-      update: {
-        name: item.name,
-        category: item.category,
-        description: item.description,
-      },
-      create: item,
-    });
-  }
-
-  // 4. Canonical Machine Definitions
+  // 4. Upsert the 4 canonical demo machines (preserving existing barangayId & leaving real machines untouched)
+  const now = new Date();
   const CANONICAL_MACHINES = [
     {
       id: 'MSGN2A7',
@@ -322,7 +592,7 @@ async function main() {
       name: 'SAGANA-1 (Active Composting)',
       status: 'active',
       wifiSsid: 'Steler2.4',
-      lastSeen: new Date(Date.now() - 2 * 60 * 1000), // 2 mins ago
+      lastSeen: new Date(now.getTime() - 2 * 60 * 1000),
     },
     {
       id: 'MSGN5C8',
@@ -330,7 +600,7 @@ async function main() {
       name: 'SAGANA-5 (Harvest Ready)',
       status: 'active',
       wifiSsid: 'Steler2.4',
-      lastSeen: new Date(Date.now() - 15 * 60 * 1000), // 15 mins ago
+      lastSeen: new Date(now.getTime() - 15 * 60 * 1000),
     },
     {
       id: 'MSGN3D6',
@@ -338,7 +608,7 @@ async function main() {
       name: 'SAGANA-2 (Vacant / Idle)',
       status: 'active',
       wifiSsid: 'Steler2.4',
-      lastSeen: new Date(Date.now() - 10 * 60 * 1000), // 10 mins ago
+      lastSeen: new Date(now.getTime() - 10 * 60 * 1000),
     },
     {
       id: 'MSGN4F9',
@@ -346,7 +616,7 @@ async function main() {
       name: 'SAGANA-4 (Offline / Outdated)',
       status: 'offline',
       wifiSsid: 'Steler2.4',
-      lastSeen: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000), // 3 days ago
+      lastSeen: new Date(now.getTime() - 3 * DAY_MS),
     },
   ];
 
@@ -359,11 +629,10 @@ async function main() {
         status: m.status,
         wifiSsid: m.wifiSsid,
         lastSeen: m.lastSeen,
-        barangayId: operatorBarangayId,
       },
       create: {
         id: m.id,
-        barangayId: operatorBarangayId,
+        barangayId: seedBarangayId,
         macAddress: m.macAddress,
         name: m.name,
         status: m.status,
@@ -373,7 +642,6 @@ async function main() {
     });
   }
 
-  // Retrieve the 4 machines from DB by MAC to guarantee actual database IDs
   const machine1 = await prisma.machine.findUniqueOrThrow({
     where: { macAddress: '00:1A:79:CB:01:01' },
   });
@@ -387,25 +655,24 @@ async function main() {
     where: { macAddress: '00:1A:79:CB:01:04' },
   });
 
-  // Purge prior batches and readings for all 4 machines to ensure pure, non-conflicting states
-  console.log('Purging legacy batches & readings for canonical machines...');
+  console.log('Purging old demo batches & readings on canonical machines...');
   await purgeMachineData(machine1.id);
   await purgeMachineData(machine2.id);
   await purgeMachineData(machine3.id);
   await purgeMachineData(machine4.id);
 
-  // Install / verify 4 sensors on all 4 canonical machines
   await ensureSensors(machine1.id);
   await ensureSensors(machine2.id);
   await ensureSensors(machine3.id);
   await ensureSensors(machine4.id);
 
   // =========================================================================
-  // SCENARIO 1: Machine 1 (Active Composting, Online)
+  // SCENARIO 1: Machine 1 (Active Composting — Day 7 Thermophilic Peak)
+  // Balanced C:N (~28:1): 20.0 kg greens (67%) + 10.0 kg browns (33%) = 30.0 kg
   // =========================================================================
-  console.log('\n--- Seeding Scenario 1: Machine 1 (Active Composting, Online) ---');
-  const m1StartDate = new Date(Date.now() - 12 * 24 * 60 * 60 * 1000);
-  const m1Phase1End = new Date(Date.now() - 9 * 24 * 60 * 60 * 1000);
+  console.log('\n--- Seeding Scenario 1: SAGANA-1 (Active Day 7) ---');
+  const m1StartDate = new Date(now.getTime() - 7 * DAY_MS);
+  const m1Phase2Start = new Date(m1StartDate.getTime() + 2 * DAY_MS);
   const m1BatchId = generateBatchId(m1StartDate);
 
   const batch1 = await prisma.compostBatch.create({
@@ -413,16 +680,17 @@ async function main() {
       id: m1BatchId,
       machineId: machine1.id,
       userId: existingUser.id,
-      totalWeight: 32.5,
+      totalWeight: 30.0,
       startDate: m1StartDate,
       completionDate: null,
       status: 'active',
       feedstocks: {
         create: [
-          { id: generateId('BF'), feedstockId: 'FS2VG4KR', weight: 12.0 },
-          { id: generateId('BF'), feedstockId: 'FS3FR8PM', weight: 6.5 },
-          { id: generateId('BF'), feedstockId: 'FS4DL6TW', weight: 8.0 },
-          { id: generateId('BF'), feedstockId: 'FS5SD2NX', weight: 6.0 },
+          { id: generateId('BF'), feedstockId: 'FS2VG4KR', weight: 11.0 },
+          { id: generateId('BF'), feedstockId: 'FS3FR8PM', weight: 6.0 },
+          { id: generateId('BF'), feedstockId: 'FS6CF9QZ', weight: 3.0 },
+          { id: generateId('BF'), feedstockId: 'FS4DL6TW', weight: 9.0 },
+          { id: generateId('BF'), feedstockId: 'FS5SD2NX', weight: 1.0 },
         ],
       },
       compostingPhases: {
@@ -436,7 +704,7 @@ async function main() {
           {
             id: generateId('PH'),
             phaseName: 'Thermophilic Phase',
-            timestamp: m1Phase1End,
+            timestamp: m1Phase2Start,
             status: 'active',
           },
         ],
@@ -444,35 +712,36 @@ async function main() {
     },
   });
 
-  const readings1 = generatePhaseAwareReadings({
+  const readings1 = generateScientificHourlyReadings({
     batchId: batch1.id,
     startDate: m1StartDate,
-    endDate: new Date(),
-    phases: [
-      { name: 'Mesophilic Phase', timestamp: m1StartDate },
-      { name: 'Thermophilic Phase', timestamp: m1Phase1End },
-    ],
-    stepIntervalHours: 2,
-    latestTargets: {
-      temperature: 56.8,
-      moisture: 60.0,
-      oxygen: 16.0,
-      co2: 650.0,
-    },
+    endDate: now,
+    stepIntervalHours: 1,
   });
-  await prisma.sensorReading.createMany({ data: readings1 });
+  await insertReadingsInChunks(readings1);
+  const autoLogs1 = generateScientificAutomationLogs({
+    machine: machine1,
+    batchId: batch1.id,
+    startDate: m1StartDate,
+    endDate: now,
+    readings: readings1,
+  });
+  await insertAutomationLogsInChunks(autoLogs1);
   console.log(
-    `✅ Machine 1 [${machine1.name}] seeded with active batch, 4 feedstocks (32.5 kg), 2 phases, and ${readings1.length} fresh sensor readings.`,
+    `✅ ${machine1.name}: active batch ${batch1.id} (Day 7, 30.0 kg, ${readings1.length} hourly readings, ${autoLogs1.length} automation logs).`,
   );
 
   // =========================================================================
-  // SCENARIO 2: Machine 2 (Harvest Ready / Completed Batch)
+  // SCENARIO 2: Machine 2 (Harvest Ready — Completed at Day 15)
+  // Balanced C:N (~28:1): 18.5 kg greens (66%) + 9.5 kg browns (34%) = 28.0 kg -> 16.8 kg
   // =========================================================================
-  console.log('\n--- Seeding Scenario 2: Machine 2 (Harvest Ready / Completed Batch) ---');
-  const m2StartDate = new Date(Date.now() - 28 * 24 * 60 * 60 * 1000);
-  const m2Phase1End = new Date(Date.now() - 24 * 24 * 60 * 60 * 1000);
-  const m2Phase2End = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
-  const m2CompletionDate = new Date(Date.now() - 1 * 24 * 60 * 60 * 1000);
+  console.log(
+    '\n--- Seeding Scenario 2: SAGANA-5 (Harvest Ready, Day 15 Completed) ---',
+  );
+  const m2CompletionDate = new Date(now.getTime() - 1 * DAY_MS);
+  const m2StartDate = new Date(m2CompletionDate.getTime() - 15 * DAY_MS);
+  const m2Phase2Start = new Date(m2StartDate.getTime() + 2 * DAY_MS);
+  const m2Phase3Start = new Date(m2StartDate.getTime() + 14 * DAY_MS);
   const m2BatchId = generateBatchId(m2StartDate);
 
   const batch2 = await prisma.compostBatch.create({
@@ -480,15 +749,17 @@ async function main() {
       id: m2BatchId,
       machineId: machine2.id,
       userId: existingUser.id,
-      totalWeight: 25.0,
-      finalWeight: 15.2,
+      totalWeight: 28.0,
+      finalWeight: 16.8,
       startDate: m2StartDate,
       completionDate: m2CompletionDate,
       status: 'completed',
       feedstocks: {
         create: [
-          { id: generateId('BF'), feedstockId: 'FS2VG4KR', weight: 15.0 },
-          { id: generateId('BF'), feedstockId: 'FS4DL6TW', weight: 10.0 },
+          { id: generateId('BF'), feedstockId: 'FS2VG4KR', weight: 12.0 },
+          { id: generateId('BF'), feedstockId: 'FS7FW3YB', weight: 6.5 },
+          { id: generateId('BF'), feedstockId: 'FS4DL6TW', weight: 8.5 },
+          { id: generateId('BF'), feedstockId: 'FS5SD2NX', weight: 1.0 },
         ],
       },
       compostingPhases: {
@@ -500,13 +771,15 @@ async function main() {
             status: 'completed',
           },
           {
+            id: generateId('PH'),
             phaseName: 'Thermophilic Phase',
-            timestamp: m2Phase1End,
+            timestamp: m2Phase2Start,
             status: 'completed',
           },
           {
+            id: generateId('PH'),
             phaseName: 'Cooling Phase',
-            timestamp: m2Phase2End,
+            timestamp: m2Phase3Start,
             status: 'completed',
           },
         ],
@@ -514,44 +787,45 @@ async function main() {
     },
   });
 
-  const readings2 = generatePhaseAwareReadings({
+  const readings2 = generateScientificHourlyReadings({
     batchId: batch2.id,
     startDate: m2StartDate,
     endDate: m2CompletionDate,
-    phases: [
-      { name: 'Mesophilic Phase', timestamp: m2StartDate },
-      { name: 'Thermophilic Phase', timestamp: m2Phase1End },
-      { name: 'Cooling Phase', timestamp: m2Phase2End },
-    ],
-    stepIntervalHours: 2,
-    latestTargets: {
-      temperature: 31.5,
-      moisture: 42.0,
-      oxygen: 19.5,
-      co2: 460.0,
-    },
+    stepIntervalHours: 1,
   });
-  await prisma.sensorReading.createMany({ data: readings2 });
+  await insertReadingsInChunks(readings2);
+  const autoLogs2 = generateScientificAutomationLogs({
+    machine: machine2,
+    batchId: batch2.id,
+    startDate: m2StartDate,
+    endDate: m2CompletionDate,
+    readings: readings2,
+  });
+  await insertAutomationLogsInChunks(autoLogs2);
   console.log(
-    `✅ Machine 2 [${machine2.name}] seeded with completed batch, 15.2 kg final weight, and 0 active batches.`,
+    `✅ ${machine2.name}: completed batch ${batch2.id} (Day 15 completed, 16.8 kg final, ${readings2.length} hourly readings, ${autoLogs2.length} automation logs).`,
   );
 
   // =========================================================================
   // SCENARIO 3: Machine 3 (Vacant / Idle)
   // =========================================================================
-  console.log('\n--- Seeding Scenario 3: Machine 3 (Vacant / Idle) ---');
-  // 0 batches, 4 sensors installed, chamber empty & ready for wizard
+  console.log('\n--- Seeding Scenario 3: SAGANA-2 (Vacant / Idle) ---');
   console.log(
-    `✅ Machine 3 [${machine3.name}] confirmed with 4 sensors installed and 0 active batches (pure vacant chamber).`,
+    `✅ ${machine3.name}: vacant chamber (0 active batches, 0 readings).`,
   );
 
   // =========================================================================
-  // SCENARIO 4: Machine 4 (Offline / Outdated)
+  // SCENARIO 4: Machine 4 (Offline / Outdated — 16 Days Up To Last Seen)
+  // Balanced C:N (~27:1): 16.0 kg greens (67%) + 8.0 kg browns (33%) = 24.0 kg
   // =========================================================================
-  console.log('\n--- Seeding Scenario 4: Machine 4 (Offline / Outdated) ---');
-  const m4StartDate = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
-  const m4Phase1End = new Date(Date.now() - 11 * 24 * 60 * 60 * 1000);
-  const m4OfflineDate = machine4.lastSeen || new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+  console.log(
+    '\n--- Seeding Scenario 4: SAGANA-4 (Offline, Day 16 Cooling) ---',
+  );
+  const m4OfflineDate =
+    machine4.lastSeen || new Date(now.getTime() - 3 * DAY_MS);
+  const m4StartDate = new Date(m4OfflineDate.getTime() - 16 * DAY_MS);
+  const m4Phase2Start = new Date(m4StartDate.getTime() + 2 * DAY_MS);
+  const m4Phase3Start = new Date(m4StartDate.getTime() + 14 * DAY_MS);
   const m4BatchId = generateBatchId(m4StartDate);
 
   const batch4 = await prisma.compostBatch.create({
@@ -559,14 +833,16 @@ async function main() {
       id: m4BatchId,
       machineId: machine4.id,
       userId: existingUser.id,
-      totalWeight: 20.0,
+      totalWeight: 24.0,
       startDate: m4StartDate,
       completionDate: null,
       status: 'active',
       feedstocks: {
         create: [
-          { id: generateId('BF'), feedstockId: 'FS7FW3YB', weight: 12.0 },
-          { id: generateId('BF'), feedstockId: 'FS5SD2NX', weight: 8.0 },
+          { id: generateId('BF'), feedstockId: 'FS7FW3YB', weight: 10.0 },
+          { id: generateId('BF'), feedstockId: 'FS6CF9QZ', weight: 6.0 },
+          { id: generateId('BF'), feedstockId: 'FS4DL6TW', weight: 7.0 },
+          { id: generateId('BF'), feedstockId: 'FS5SD2NX', weight: 1.0 },
         ],
       },
       compostingPhases: {
@@ -578,8 +854,15 @@ async function main() {
             status: 'completed',
           },
           {
+            id: generateId('PH'),
             phaseName: 'Thermophilic Phase',
-            timestamp: m4Phase1End,
+            timestamp: m4Phase2Start,
+            status: 'completed',
+          },
+          {
+            id: generateId('PH'),
+            phaseName: 'Cooling Phase',
+            timestamp: m4Phase3Start,
             status: 'active',
           },
         ],
@@ -587,28 +870,28 @@ async function main() {
     },
   });
 
-  const readings4 = generatePhaseAwareReadings({
+  const readings4 = generateScientificHourlyReadings({
     batchId: batch4.id,
     startDate: m4StartDate,
     endDate: m4OfflineDate,
-    phases: [
-      { name: 'Mesophilic Phase', timestamp: m4StartDate },
-      { name: 'Thermophilic Phase', timestamp: m4Phase1End },
-    ],
-    stepIntervalHours: 2,
-    latestTargets: {
-      temperature: 52.0,
-      moisture: 58.0,
-      oxygen: 15.0,
-      co2: 720.0,
-    },
+    stepIntervalHours: 1,
   });
-  await prisma.sensorReading.createMany({ data: readings4 });
+  await insertReadingsInChunks(readings4);
+  const autoLogs4 = generateScientificAutomationLogs({
+    machine: machine4,
+    batchId: batch4.id,
+    startDate: m4StartDate,
+    endDate: m4OfflineDate,
+    readings: readings4,
+  });
+  await insertAutomationLogsInChunks(autoLogs4);
   console.log(
-    `✅ Machine 4 [${machine4.name}] seeded with active batch and outdated readings (>3 days old) to verify offline warnings.`,
+    `✅ ${machine4.name}: active batch ${batch4.id} (Day 16 cooling, last reading 3d ago, ${readings4.length} hourly readings, ${autoLogs4.length} automation logs).`,
   );
 
-  console.log('\n✨ All 4 canonical machine seed scenarios completed successfully!');
+  console.log(
+    '\n✨ Canonical seed overhaul completed without modifying users, barangays, feedstocks, or real machines!',
+  );
 }
 
 main()
