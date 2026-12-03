@@ -13,8 +13,9 @@ The [`ClerkAuthGuard`](../../src/core/guards/clerk-auth.guard.ts) is registered 
 Swagger at `/docs` labels each endpoint by access:
 
 1. **Public**: `@Public()` bypasses the Clerk guard; no token is required.
-2. **Shared**: a valid Clerk bearer token is required. Admins and operators can call these endpoints, subject to any profile or barangay restrictions described on the operation.
-3. **Admin**: a valid token and `@AdminOnly()` are required. The guard checks the user's hydrated admin role in memory without additional database queries.
+2. **Shared**: a valid Clerk bearer token is required. Superadmins, admins, and operators can call these endpoints, subject to any profile, `@OperatorOnly()`, or barangay restrictions described on the operation.
+3. **Admin**: a valid token and `@AdminOnly()` are required. Allows active `admin` and `superadmin` roles (rejects `pending` admins with `403 Password change required`).
+4. **Superadmin**: a valid token and `@SuperAdminOnly()` are required (`role === 'superadmin'` only).
 
 In Swagger, select **Authorize** and enter a Clerk token to call protected endpoints. Labels and lock icons document the guards; they do not enforce permissions.
 
@@ -54,11 +55,17 @@ flowchart TD
     UserExists -->|NO| JITSync["Trigger Clerk JIT Sync<br/>UsersService.getProfile(id)"]
     JITSync --> Attach
     
-    Attach --> CheckAdmin{"Has @AdminOnly()?"}
-    CheckAdmin -->|YES| AdminGuard["AdminGuard: In-Memory Check<br/>req.user.role === 'admin'"]
+    Attach --> CheckAdmin{"Has @AdminOnly() / @SuperAdminOnly() / @OperatorOnly()?"}
+    CheckAdmin -->|"@SuperAdminOnly()"| SuperGuard["SuperAdminGuard: role === 'superadmin'"]
+    CheckAdmin -->|"@AdminOnly()"| AdminGuard["AdminGuard: role in ['admin','superadmin']<br/>&amp; not pending admin"]
+    CheckAdmin -->|"@OperatorOnly()"| OpGuard["OperatorGuard: role === 'operator'"]
     CheckAdmin -->|NO| Handler["3. Controller Handler Executes"]
-    AdminGuard -->|Non-Admin| Err403["❌ 403 Forbidden (Admin access required)"]
-    AdminGuard -->|Admin| Handler
+    SuperGuard -->|Fail| Err403["❌ 403 Forbidden"]
+    AdminGuard -->|Fail| Err403
+    OpGuard -->|Fail| Err403
+    SuperGuard -->|Pass| Handler
+    AdminGuard -->|Pass| Handler
+    OpGuard -->|Pass| Handler
     
     Handler --> InjectUser["Extract Context via Decorator<br/>@CurrentUser() or @CurrentUserId()"]
 ```
@@ -72,9 +79,9 @@ The hydrated user session is typed via the `RequestUser` interface in [`src/core
 ```typescript
 export interface RequestUser {
   id: string;              // Clerk User ID (e.g. "user_2bX...")
-  role: string;            // User role: "admin" | "operator"
-  barangayId: string | null; // Assigned barangay CUID, or null if unassigned
-  status: string;          // Account status: "active" | "suspended" | "unindexed"
+  role: string;            // User role: "superadmin" | "admin" | "operator"
+  barangayId: string | null; // Assigned barangay CUID, or null for superadmin/unassigned
+  status: string;          // Account status: "active" | "pending" | "suspended" | "unindexed"
 }
 ```
 
@@ -83,9 +90,9 @@ export interface RequestUser {
 | Property | Type | Description | Example |
 | :--- | :--- | :--- | :--- |
 | **`id`** | `string` | The verified primary key from the Clerk JWT `sub` claim. | `"user_2t1aBc..."` |
-| **`role`** | `string` | User access tier (`"admin"` or `"operator"`). Used by `AdminGuard`. | `"admin"` |
+| **`role`** | `string` | User access tier (`"superadmin"`, `"admin"`, or `"operator"`). Used by role guards. | `"admin"` |
 | **`barangayId`** | `string \| null` | Foreign key referencing the assigned `barangays` table record, or `null`. | `"cly10abcd0001..."` |
-| **`status`** | `string` | Operational state of the user account. | `"active"` |
+| **`status`** | `string` | Operational state (`"active"`, `"pending"`, `"suspended"`, `"unindexed"`). | `"active"` |
 
 ### ⚡ Request-Scoped Memory & Serverless / Cold Starts
 
@@ -161,19 +168,8 @@ export class UsersController {
 
 ---
 
-### 4. `@AdminOnly()`
-Restricts endpoint access strictly to users with `role: 'admin'`. Evaluates synchronously in memory via [`AdminGuard`](../../src/core/guards/admin.guard.ts) in 0ms without hitting PostgreSQL.
-
-```typescript
-import { Controller, Get } from '@nestjs/common';
-import { AdminOnly } from 'src/core/decorators/admin-only.decorator';
-
-@AdminOnly()
-@Controller('operators')
-export class UsersAdminController {
-  @Get()
-  getOperators() {
-    // Only accessible by authenticated barangay admins
-  }
-}
-```
+### 4. `@AdminOnly()`, `@SuperAdminOnly()`, `@OperatorOnly()`, and `resolveUserBarangayScope`
+- **`@AdminOnly()`** ([`AdminGuard`](../../src/core/guards/admin.guard.ts)): Allows active `admin` and `superadmin` (`superadmin > admin > operator`), and rejects `admin` accounts with `status === 'pending'` (`403 Password change required`).
+- **`@SuperAdminOnly()`** ([`SuperAdminGuard`](../../src/core/guards/superadmin.guard.ts)): Restricts access strictly to `role === 'superadmin'` (used on `/superadmin/admins`).
+- **`@OperatorOnly()`** ([`OperatorGuard`](../../src/core/guards/operator.guard.ts)): Restricts access strictly to `role === 'operator'` (used on `POST /me/barangay-code`).
+- **`resolveUserBarangayScope`** ([`barangay-scope.ts`](../../src/core/utils/barangay-scope.ts)): Locks `admin` and `operator` to their assigned `barangayId`, while allowing `superadmin` global access (`null`) or optional `?barangayId=` filtering.

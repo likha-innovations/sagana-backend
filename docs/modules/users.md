@@ -10,8 +10,12 @@ The **Users Module** manages user identity data within the local PostgreSQL data
 | :--- | :--- | :--- | :--- |
 | **`GET`** | `/me` | 🔒 Yes | Retrieves the database profile for the currently logged-in user. |
 | **`PATCH`** | `/me` | 🔒 Yes | Partially updates profile fields (`firstName`, `lastName`, `birthday`, `barangayId`). |
-| **`POST`** | `/me/barangay-code` | 🔒 Yes | Validates a barangay code and assigns the barangay to an unassigned account. |
-| **`GET`** | `/operators` | 🔒 Admin | Retrieves operator accounts in the admin's barangay. |
+| **`POST`** | `/me/barangay-code` | 🔒 Operator | Validates a barangay code and assigns the barangay (`@OperatorOnly()`). |
+| **`GET`** | `/operators` | 🔒 Admin | Retrieves operator accounts in the admin's barangay (or `?barangayId=` / all for `superadmin`). |
+| **`PATCH`** | `/operators/:id/status` | 🔒 Admin | Updates an operator's status (`active` or `suspended`). |
+| **`POST`** | `/admin/change-password` | 🔒 Admin | Verifies temp/current password, sets new password in Clerk, and activates `pending` admins. |
+| **`POST`** | `/superadmin/admins` | 🔒 Superadmin | Provisions a `pending` barangay admin in Clerk + PostgreSQL and emails the temp password. |
+| **`GET`** | `/superadmin/admins` | 🔒 Superadmin | Lists all barangay admin accounts across all barangays. |
 
 
 ::: info 🛡️ Protected Routes Information
@@ -33,7 +37,7 @@ The **Users Module** manages user identity data within the local PostgreSQL data
 Retrieves user information associated with the authenticated Clerk User ID.
 
 The returned `verificationStatus` is informational; it does not restrict access.
-The migration marks existing users as `verified`; newly created users default to `unverified`. The separate user seed helper inserts only explicitly supplied users and skips existing records. For developer-provisioned accounts, setting `publicMetadata: { role: 'admin', barangayId: '...' }` in the Clerk Dashboard will automatically assign the admin role and barangay during initial profile synchronization. Client-writable `unsafeMetadata` is ignored for roles.
+The migration marks existing users as `verified`; newly created users default to `unverified`. Setting `publicMetadata: { role: 'superadmin' }` or `{ role: 'admin', barangayId: '...' }` in the Clerk Dashboard assigns the corresponding role during initial profile synchronization (`superadmin` always keeps `barangayId: null`). Client-writable `unsafeMetadata` is ignored for `role`, `barangayId`, and `status`.
 
 * **Headers:** `Authorization: Bearer <clerk_session_token>`
 * **Success Response (200 OK):**
@@ -92,8 +96,8 @@ Updates user profile fields with Zod validation. Supply at least one field; `fir
 
 ---
 
-### 3. `POST /me/barangay-code`
-Validates an active barangay join code and associates the barangay with the authenticated user. Limited to 10 requests per minute via `ThrottlerGuard`.
+### 3. `POST /me/barangay-code` (`@OperatorOnly()`)
+Validates an active barangay join code and associates the barangay with the authenticated operator. Limited to 10 requests per minute via `ThrottlerGuard`; non-operators (`admin`, `superadmin`) receive `403 Forbidden`.
 
 * **Headers:** `Authorization: Bearer <clerk_session_token>`
 * **Request Body Schema:**
@@ -124,8 +128,8 @@ Validates an active barangay join code and associates the barangay with the auth
 
 ---
 
-### 4. `GET /operators`
-Retrieves operator accounts in the authenticated admin's assigned barangay. An admin role and barangay assignment are required.
+### 4. `GET /operators` (`@AdminOnly()`)
+Retrieves operator accounts in the authenticated admin's assigned barangay. `superadmin` callers can omit `barangayId` to list across all barangays or pass `?barangayId=` to filter.
 
 * **Headers:** `Authorization: Bearer <clerk_session_token>`
 * **Success Response (200 OK):**
@@ -153,4 +157,17 @@ Retrieves operator accounts in the authenticated admin's assigned barangay. An a
     "timestamp": "2026-10-25T14:40:00.000Z"
   }
   ```
+
+---
+
+### 5. `POST /admin/change-password`
+Allows an `admin` (including `status: 'pending'`) to verify `currentPassword` in Clerk, set `newPassword`, and activate a `pending` account (`status: 'active'` in both Clerk `publicMetadata` and PostgreSQL). Non-`pending` statuses (e.g. `suspended`) remain unchanged. Includes retry reconciliation if Clerk activation succeeded before local DB persistence.
+
+* **Request Body:** `{ "currentPassword": "...", "newPassword": "..." }`
+
+---
+
+### 6. `POST /superadmin/admins` & `GET /superadmin/admins` (`@SuperAdminOnly()`)
+- **`POST /superadmin/admins`**: Accepts `{ email, barangayId, password?, firstName?, lastName? }`. Generates a strong temporary password if omitted, creates the Clerk user with `publicMetadata: { role: 'admin', barangayId, status: 'pending' }`, upserts into `users` (rolling back the Clerk user if DB write fails), emails the temporary password + `ADMIN_WEB_URL` link (when `RESEND_API_KEY` is configured), and returns `{ user, temporaryPassword, emailSent }`.
+- **`GET /superadmin/admins`**: Lists all `admin` accounts across barangays, newest first.
 
