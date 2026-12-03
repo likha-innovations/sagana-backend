@@ -13,8 +13,10 @@ The [`ClerkAuthGuard`](../../src/core/guards/clerk-auth.guard.ts) is registered 
 Swagger at `/docs` labels each endpoint by access:
 
 1. **Public**: `@Public()` bypasses the Clerk guard; no token is required.
-2. **Shared**: a valid Clerk bearer token is required. Admins and operators can call these endpoints, subject to any profile or barangay restrictions described on the operation.
-3. **Admin**: a valid token and `@AdminOnly()` are required. The guard checks the user's hydrated admin role in memory without additional database queries.
+2. **Shared**: a valid Clerk bearer token is required. Operators, admins, and superadmins can call these endpoints, subject to barangay scoping.
+3. **Operator**: a valid token and `@OperatorOnly()` (`OperatorGuard`) are required.
+4. **Admin**: a valid token and `@AdminOnly()` (`AdminGuard`) are required. Allows both `admin` and `superadmin` roles, but blocks `admin` accounts with `status === 'pending'` (`403 Password change required`).
+5. **Superadmin**: a valid token and `@SuperAdminOnly()` (`SuperAdminGuard`) are required. Restricts access strictly to `role === 'superadmin'`.
 
 In Swagger, select **Authorize** and enter a Clerk token to call protected endpoints. Labels and lock icons document the guards; they do not enforce permissions.
 
@@ -36,14 +38,16 @@ When a client makes a request with a Clerk Bearer token, `ClerkAuthGuard` verifi
 
 ```mermaid
 flowchart TD
-    Client["1. 📱 Client sends Request<br/>Authorization: Bearer &lt;jwt&gt;"] --> Guard["2. ClerkAuthGuard Intercepts"]
+    Client["1. 📱 Client sends Request<br/>Authorization: Bearer &lt;jwt | dev_*&gt;"] --> Guard["2. ClerkAuthGuard Intercepts"]
     Guard --> CheckPublic{"Has @Public() metadata?"}
     
     CheckPublic -->|YES| Allow["✅ Allow Request (e.g. /health)"]
     CheckPublic -->|NO| CheckToken{"Bearer Token Present?"}
     
     CheckToken -->|NO| ErrMissing["❌ 401 Unauthorized (Missing Token)"]
-    CheckToken -->|YES| VerifyJWT["Verify JWT via Clerk SDK & CLERK_SECRET_KEY"]
+    CheckToken -->|YES| DevBypass{"NODE_ENV=development &<br/>ENABLE_DEV_AUTH_BYPASS=true &<br/>dev_* token?"}
+    DevBypass -->|YES| DevLookup["Resolve dev_superadmin / dev_admin / dev_operator<br/>(dev_superadmin never falls back to operator)"]
+    DevBypass -->|NO| VerifyJWT["Verify JWT via Clerk SDK & CLERK_SECRET_KEY"]
     
     VerifyJWT --> CheckValid{"Is Token Valid?"}
     CheckValid -->|Invalid / Expired| ErrInvalid["❌ 401 Unauthorized (Invalid Token)"]
@@ -53,12 +57,19 @@ flowchart TD
     UserExists -->|YES| Attach["Attach Hydrated Context<br/>req.user = { id, role, barangayId, status }"]
     UserExists -->|NO| JITSync["Trigger Clerk JIT Sync<br/>UsersService.getProfile(id)"]
     JITSync --> Attach
+    DevLookup --> Attach
     
-    Attach --> CheckAdmin{"Has @AdminOnly()?"}
-    CheckAdmin -->|YES| AdminGuard["AdminGuard: In-Memory Check<br/>req.user.role === 'admin'"]
-    CheckAdmin -->|NO| Handler["3. Controller Handler Executes"]
-    AdminGuard -->|Non-Admin| Err403["❌ 403 Forbidden (Admin access required)"]
-    AdminGuard -->|Admin| Handler
+    Attach --> RoleGuards{"Route Role Guard?"}
+    RoleGuards -->|"@SuperAdminOnly()"| SAGuard{"role === 'superadmin'?"}
+    SAGuard -->|No| Err403["❌ 403 Forbidden"]
+    SAGuard -->|Yes| Handler["3. Controller Handler Executes"]
+    RoleGuards -->|"@AdminOnly()"| AdminGuard{"role in ['admin','superadmin']<br/>& not pending admin?"}
+    AdminGuard -->|No / Pending| Err403
+    AdminGuard -->|Yes| Handler
+    RoleGuards -->|"@OperatorOnly()"| OpGuard{"role === 'operator'?"}
+    OpGuard -->|No| Err403
+    OpGuard -->|Yes| Handler
+    RoleGuards -->|None| Handler
     
     Handler --> InjectUser["Extract Context via Decorator<br/>@CurrentUser() or @CurrentUserId()"]
 ```
@@ -71,10 +82,10 @@ The hydrated user session is typed via the `RequestUser` interface in [`src/core
 
 ```typescript
 export interface RequestUser {
-  id: string;              // Clerk User ID (e.g. "user_2bX...")
-  role: string;            // User role: "admin" | "operator"
-  barangayId: string | null; // Assigned barangay CUID, or null if unassigned
-  status: string;          // Account status: "active" | "suspended" | "unindexed"
+  id: string;                // Clerk User ID (e.g. "user_2bX...")
+  role: string;              // "superadmin" | "admin" | "operator"
+  barangayId: string | null; // Assigned barangay CUID, or null
+  status: string;            // "active" | "pending" | "suspended" | "unindexed"
 }
 ```
 
@@ -83,9 +94,18 @@ export interface RequestUser {
 | Property | Type | Description | Example |
 | :--- | :--- | :--- | :--- |
 | **`id`** | `string` | The verified primary key from the Clerk JWT `sub` claim. | `"user_2t1aBc..."` |
-| **`role`** | `string` | User access tier (`"admin"` or `"operator"`). Used by `AdminGuard`. | `"admin"` |
+| **`role`** | `string` | User access tier (`"superadmin"`, `"admin"`, or `"operator"`). | `"admin"` |
 | **`barangayId`** | `string \| null` | Foreign key referencing the assigned `barangays` table record, or `null`. | `"cly10abcd0001..."` |
-| **`status`** | `string` | Operational state of the user account. | `"active"` |
+| **`status`** | `string` | Operational state (`"active"`, `"pending"`, `"suspended"`, or `"unindexed"`). | `"active"` |
+
+---
+
+## 🧭 Multi-Tenant Barangay Scoping
+
+Shared helper [`src/core/utils/barangay-scope.ts`](../../src/core/utils/barangay-scope.ts) enforces tenant isolation across `UsersService`, `BarangaysService`, `MachinesService`, `BatchesService`, and `NotificationsService`:
+
+- **`superadmin`**: `resolveUserBarangayScope()` returns `{ isSuperAdmin: true, barangayId: requestedBarangayId?.trim() || null }`. Endpoints like `GET /machines`, `GET /batches`, `GET /notifications`, and `GET /operators` accept an optional `?barangayId=` filter (or return cross-tenant results when omitted). `GET /barangays/code` and `POST /barangays/code/rotate` require `?barangayId=` (`400 Bad Request` if omitted).
+- **`admin` & `operator`**: Strictly locked to their assigned `user.barangayId`; any `?barangayId=` query parameter is ignored. If unassigned when `requiredForUser` is `true`, throws `403 Forbidden`.
 
 ### ⚡ Request-Scoped Memory & Serverless / Cold Starts
 

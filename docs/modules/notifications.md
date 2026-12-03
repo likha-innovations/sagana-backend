@@ -62,7 +62,7 @@ Stored in PostgreSQL via Prisma with composite indexes for fast paginated and un
 
 ## 📍 REST API Endpoints
 
-All routes are protected by `ClerkAuthGuard` and automatically scope queries to the authenticated operator's `barangayId`.
+All routes are protected by `ClerkAuthGuard` and automatically scope queries to the authenticated user's `barangayId` (`superadmin` may pass optional `?barangayId=` on `GET /notifications`).
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
