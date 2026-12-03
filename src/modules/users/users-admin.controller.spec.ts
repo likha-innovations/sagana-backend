@@ -138,7 +138,14 @@ describe('Admin authorization', () => {
       .get('/operators')
       .auth('admin', { type: 'bearer' })
       .expect(200);
-    expect(response.body.data).toEqual([operators[0]]);
+    expect(response.body.data).toEqual([
+      {
+        ...operators[0],
+        firstName: null,
+        lastName: null,
+        fullName: null,
+      },
+    ]);
     expect(prisma.user.findMany).toHaveBeenCalledWith({
       where: { role: 'operator', barangayId: 'b1' },
       include: {
@@ -252,7 +259,7 @@ describe('Admin authorization', () => {
       expect(prisma.user.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: userId },
-          data: { fullName: 'Updated' },
+          data: { firstName: 'Updated' },
         }),
       );
       await request(app.getHttpServer())

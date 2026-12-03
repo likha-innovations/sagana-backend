@@ -54,14 +54,26 @@ describe('UsersService', () => {
 
   describe('getOperators', () => {
     it('should query prisma for users with role operator', async () => {
-      const mockOperators = [{ id: 'user_1', role: 'operator' }];
+      const mockOperators = [
+        {
+          id: 'user_1',
+          role: 'operator',
+          firstName: 'Juan',
+          lastName: 'Dela Cruz',
+        },
+      ];
       prismaService.user.findUnique.mockResolvedValue({
         barangayId: 'brgy_176',
       });
       prismaService.user.findMany.mockResolvedValue(mockOperators);
 
       const result = await service.getOperators('admin');
-      expect(result).toEqual(mockOperators);
+      expect(result).toEqual([
+        {
+          ...mockOperators[0],
+          fullName: 'Juan Dela Cruz',
+        },
+      ]);
       expect(prismaService.user.findMany).toHaveBeenCalledWith({
         where: { role: 'operator', barangayId: 'brgy_176' },
         include: {
@@ -97,12 +109,15 @@ describe('UsersService', () => {
             emailAddresses: [{ emailAddress: 'admin@example.com' }],
             publicMetadata: { role: 'admin', barangayId: 'b1' },
             unsafeMetadata: {},
-            fullName: 'Admin User',
+            firstName: 'Admin',
+            lastName: 'User',
           }),
         },
       } as never);
       await service.getProfile('admin_1');
       const args = prismaService.user.upsert.mock.calls[0][0];
+      expect(args.create.firstName).toBe('Admin');
+      expect(args.create.lastName).toBe('User');
       expect(args.create.role).toBe('admin');
       expect(args.create.barangayId).toBe('b1');
       expect(args.update.role).toBe('admin');
@@ -187,25 +202,27 @@ describe('UsersService', () => {
     it('updates allowed profile fields without accepting barangayId', async () => {
       const existingUser = {
         id: 'user_1',
-        fullName: 'Juan Dela Cruz',
+        firstName: 'Juan Carlos',
+        lastName: 'Dela Cruz',
         birthday: new Date('1990-01-01'),
         barangayId: 'brgy_original',
       };
       prismaService.user.findUnique.mockResolvedValue(existingUser);
       prismaService.user.update.mockResolvedValue({
         ...existingUser,
-        fullName: 'Maria Dela Cruz',
+        firstName: 'Maria Clara',
+        birthday: new Date('1995-05-05'),
       });
 
-      await service.updateProfile('user_1', {
-        firstName: 'Maria',
+      const updated = await service.updateProfile('user_1', {
+        firstName: 'Maria Clara',
         birthday: '1995-05-05',
       });
 
       expect(prismaService.user.update).toHaveBeenCalledWith({
         where: { id: 'user_1' },
         data: {
-          fullName: 'Maria Dela Cruz',
+          firstName: 'Maria Clara',
           birthday: new Date('1995-05-05'),
         },
         include: {
@@ -214,6 +231,7 @@ describe('UsersService', () => {
           },
         },
       });
+      expect(updated.fullName).toBe('Maria Clara Dela Cruz');
       const updatePayload = prismaService.user.update.mock.calls[0][0].data;
       expect(updatePayload).not.toHaveProperty('barangayId');
     });
@@ -221,7 +239,8 @@ describe('UsersService', () => {
     it('ignores extraneous barangayId parameter if forced into service', async () => {
       const existingUser = {
         id: 'user_1',
-        fullName: 'Juan Dela Cruz',
+        firstName: 'Juan',
+        lastName: 'Dela Cruz',
         barangayId: 'brgy_original',
       };
       prismaService.user.findUnique.mockResolvedValue(existingUser);
@@ -239,6 +258,63 @@ describe('UsersService', () => {
 
       const updatePayload = prismaService.user.update.mock.calls[0][0].data;
       expect(updatePayload).not.toHaveProperty('barangayId');
+    });
+
+    it('syncs updated firstName/lastName to Clerk when CLERK_SECRET_KEY is set', async () => {
+      const prevKey = process.env.CLERK_SECRET_KEY;
+      process.env.CLERK_SECRET_KEY = 'sk_test_dummy';
+      const updateUser = jest.fn().mockResolvedValue({});
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { updateUser },
+      } as never);
+
+      const existingUser = {
+        id: 'user_1',
+        firstName: 'Juan',
+        lastName: 'Dela Cruz',
+        barangayId: 'brgy_1',
+      };
+      prismaService.user.findUnique.mockResolvedValue(existingUser);
+      prismaService.user.update.mockResolvedValue({
+        ...existingUser,
+        firstName: 'Juan Carlos',
+      });
+
+      try {
+        await service.updateProfile('user_1', { firstName: 'Juan Carlos' });
+        expect(updateUser).toHaveBeenCalledWith('user_1', {
+          firstName: 'Juan Carlos',
+        });
+      } finally {
+        if (prevKey === undefined) delete process.env.CLERK_SECRET_KEY;
+        else process.env.CLERK_SECRET_KEY = prevKey;
+      }
+    });
+
+    it('skips Clerk sync for dev_ bypass users', async () => {
+      const prevKey = process.env.CLERK_SECRET_KEY;
+      process.env.CLERK_SECRET_KEY = 'sk_test_dummy';
+      const updateUser = jest.fn();
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { updateUser },
+      } as never);
+
+      const existingUser = {
+        id: 'dev_operator',
+        firstName: 'Dev',
+        lastName: 'Operator',
+        barangayId: 'brgy_1',
+      };
+      prismaService.user.findUnique.mockResolvedValue(existingUser);
+      prismaService.user.update.mockResolvedValue(existingUser);
+
+      try {
+        await service.updateProfile('dev_operator', { firstName: 'New' });
+        expect(updateUser).not.toHaveBeenCalled();
+      } finally {
+        if (prevKey === undefined) delete process.env.CLERK_SECRET_KEY;
+        else process.env.CLERK_SECRET_KEY = prevKey;
+      }
     });
   });
 });
