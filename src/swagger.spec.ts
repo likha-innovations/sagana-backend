@@ -63,7 +63,7 @@ describe('Swagger documentation', () => {
       ['get', '/me', 'Profile', 'Shared'],
       ['patch', '/me', 'Profile', 'Shared'],
       ['post', '/me/barangay-code', 'Profile', 'Shared'],
-      ['post', '/me/change-password', 'Profile', 'Shared'],
+      ['post', '/admin/change-password', 'Users', 'Admin'],
       ['post', '/superadmin/admins', 'Superadmin', 'Superadmin'],
       ['get', '/superadmin/admins', 'Superadmin', 'Superadmin'],
       ['get', '/barangays', 'Barangays', 'Public'],

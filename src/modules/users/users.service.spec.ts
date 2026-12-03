@@ -388,7 +388,7 @@ describe('UsersService', () => {
       expect(res.user.status).toBe('pending');
     });
 
-    it('changePassword verifies currentPassword, updates Clerk, and activates user', async () => {
+    it('changeAdminPassword verifies currentPassword, updates Clerk, and activates admin', async () => {
       const verifyPassword = jest.fn().mockResolvedValue({ verified: true });
       const getUser = jest.fn().mockResolvedValue({
         publicMetadata: {
@@ -408,8 +408,13 @@ describe('UsersService', () => {
         status: 'active',
       });
 
-      const res = await service.changePassword(
-        'clerk_admin_1',
+      const res = await service.changeAdminPassword(
+        {
+          id: 'clerk_admin_1',
+          role: 'admin',
+          barangayId: 'b1',
+          status: 'pending',
+        },
         'TempPass123!',
         'NewStrongPass123!',
       );

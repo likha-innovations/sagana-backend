@@ -4,7 +4,6 @@ import { UsersService } from './users.service';
 import { CurrentUserId } from '../../core/decorators/current-user.decorator';
 import { OperatorOnly } from '../../core/decorators/operator-only.decorator';
 import { UpdateProfileDto } from './dto/update-profile.dto';
-import { ChangePasswordDto } from './dto/change-password.dto';
 import {
   ApiTags,
   ApiBearerAuth,
@@ -129,40 +128,5 @@ export class UsersOperatorController {
     @Body() body: { code?: unknown },
   ) {
     return this.usersService.assignBarangay(userId, body?.code);
-  }
-
-  @Post('me/change-password')
-  @ApiOperation({
-    summary: '[Shared] Change password and activate pending account',
-    description:
-      'Verifies currentPassword in Clerk, sets newPassword, and flips status from pending to active.',
-  })
-  @ApiBody({ type: ChangePasswordDto })
-  @ApiResponse({
-    status: 201,
-    description: 'Password updated and account activated.',
-    content: {
-      'application/json': { example: successExample(profileExample) },
-    },
-  })
-  @ApiErrorExample(
-    400,
-    'Current password incorrect or weak new password.',
-    'Current password is incorrect',
-  )
-  @ApiErrorExample(
-    401,
-    'Authentication required.',
-    'Authentication token missing',
-  )
-  changePassword(
-    @CurrentUserId() userId: string,
-    @Body() body: ChangePasswordDto,
-  ) {
-    return this.usersService.changePassword(
-      userId,
-      body.currentPassword,
-      body.newPassword,
-    );
   }
 }

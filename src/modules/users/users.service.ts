@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -371,11 +372,15 @@ export class UsersService {
     return admins.map(presentUser);
   }
 
-  async changePassword(
-    userId: string,
+  async changeAdminPassword(
+    user: RequestUser | string,
     currentPassword: string,
     newPassword: string,
   ) {
+    const userId = typeof user === 'string' ? user : user.id;
+    if (typeof user !== 'string' && user.role !== 'admin') {
+      throw new ForbiddenException('Admin access required');
+    }
     const clerk = createClerkClient({
       secretKey: process.env.CLERK_SECRET_KEY,
     });
