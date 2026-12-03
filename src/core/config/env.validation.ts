@@ -21,6 +21,13 @@ const envSchema = z.object({
   MQTT_PASSWORD: z.string().optional(),
   MQTT_CLIENT_ID: z.string().default('sagana_backend'),
 
+  // Admin Web & Email (Resend)
+  ADMIN_WEB_URL: z.string().url().default('http://localhost:3001'),
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z
+    .string()
+    .default('Sagana <noreply@sagana.likhainnovations.tech>'),
+
   // Telemetry Hot Path (WebSocket live updates) & Cold Path (DB persistence) intervals in ms
   TELEMETRY_HOT_PATH_INTERVAL_MS: z.coerce
     .number()

@@ -2,6 +2,7 @@ import { Controller, Get, Patch, Post, Body, UseGuards } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { UsersService } from './users.service';
 import { CurrentUserId } from '../../core/decorators/current-user.decorator';
+import { OperatorOnly } from '../../core/decorators/operator-only.decorator';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import {
   ApiTags,
@@ -88,6 +89,7 @@ export class UsersOperatorController {
     return this.usersService.updateProfile(userId, data);
   }
 
+  @OperatorOnly()
   @Post('me/barangay-code')
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 10, ttl: 60000 } })

@@ -17,6 +17,7 @@ import {
   ApiBody,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -24,7 +25,11 @@ import { MachinesService } from './machines.service';
 import { RegisterMachineDto } from './dto/register-machine.dto';
 import { UpdateMachineDto } from './dto/update-machine.dto';
 import { AutomationLogsQueryDto } from './dto/automation-logs-query.dto';
-import { CurrentUserId } from '../../core/decorators/current-user.decorator';
+import {
+  CurrentUser,
+  CurrentUserId,
+} from '../../core/decorators/current-user.decorator';
+import type { RequestUser } from '../../core/types/auth.types';
 import {
   ApiErrorExample,
   machineExample,
@@ -39,6 +44,11 @@ export class MachinesController {
   constructor(private readonly machinesService: MachinesService) {}
 
   @Get()
+  @ApiQuery({
+    name: 'barangayId',
+    required: false,
+    description: 'Optional barangay filter (superadmin only)',
+  })
   @ApiOperation({
     summary: '[Shared] List barangay machines',
     description:
@@ -62,8 +72,11 @@ export class MachinesController {
     'User profile not found.',
     'Authenticated user not found in database',
   )
-  findAll(@CurrentUserId() userId: string) {
-    return this.machinesService.findAll(userId);
+  findAll(
+    @CurrentUser() user: RequestUser,
+    @Query('barangayId') barangayId?: string,
+  ) {
+    return this.machinesService.findAll(user, barangayId);
   }
 
   @Get(':id')

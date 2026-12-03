@@ -199,4 +199,33 @@ describe('ClerkAuthGuard', () => {
       process.env.ENABLE_DEV_AUTH_BYPASS = originalBypass;
     }
   });
+
+  it('synthesizes dev_superadmin context without DB fallback when no superadmin row exists', async () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    const originalBypass = process.env.ENABLE_DEV_AUTH_BYPASS;
+    process.env.NODE_ENV = 'development';
+    process.env.ENABLE_DEV_AUTH_BYPASS = 'true';
+
+    try {
+      const context = createMockContext({
+        authorization: 'Bearer dev_superadmin',
+      });
+      const req = context.switchToHttp().getRequest();
+      prisma.user.findFirst.mockResolvedValue(null);
+
+      const result = await guard.canActivate(context);
+
+      expect(result).toBe(true);
+      expect(prisma.user.findFirst).toHaveBeenCalledTimes(1);
+      expect(req.user).toEqual({
+        id: 'dev_superadmin_1',
+        role: 'superadmin',
+        barangayId: null,
+        status: 'active',
+      });
+    } finally {
+      process.env.NODE_ENV = originalNodeEnv;
+      process.env.ENABLE_DEV_AUTH_BYPASS = originalBypass;
+    }
+  });
 });

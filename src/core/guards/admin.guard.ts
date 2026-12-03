@@ -9,9 +9,12 @@ import type { Request } from 'express';
 @Injectable()
 export class AdminGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest<Request>();
-    if (request.user?.role !== 'admin') {
+    const user = context.switchToHttp().getRequest<Request>().user;
+    if (user?.role !== 'admin' && user?.role !== 'superadmin') {
       throw new ForbiddenException('Admin access required');
+    }
+    if (user.role === 'admin' && user.status === 'pending') {
+      throw new ForbiddenException('Password change required');
     }
     return true;
   }

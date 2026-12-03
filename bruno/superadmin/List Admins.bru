@@ -1,0 +1,15 @@
+meta {
+  name: List Admins
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/superadmin/admins
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}

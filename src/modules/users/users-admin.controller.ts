@@ -1,16 +1,27 @@
-import { Body, Controller, Get, Param, Patch } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiBody,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
 import { AdminOnly } from '../../core/decorators/admin-only.decorator';
-import { CurrentUserId } from '../../core/decorators/current-user.decorator';
+import { CurrentUser } from '../../core/decorators/current-user.decorator';
+import type { RequestUser } from '../../core/types/auth.types';
 import { UsersService } from './users.service';
 import { UpdateOperatorStatusDto } from './dto/update-operator-status.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import {
   ApiErrorExample,
   profileExample,
@@ -20,12 +31,17 @@ import {
 @ApiTags('Users')
 @ApiErrorExample(500, 'Unexpected server error.', 'Internal server error')
 @ApiBearerAuth()
-@AdminOnly()
 @Controller()
 export class UsersAdminController {
   constructor(private readonly usersService: UsersService) {}
 
+  @AdminOnly()
   @Get('operators')
+  @ApiQuery({
+    name: 'barangayId',
+    required: false,
+    description: 'Optional barangay filter (superadmin only)',
+  })
   @ApiOperation({
     summary: '[Admin] List barangay operators',
     description:
@@ -48,10 +64,14 @@ export class UsersAdminController {
     'Admin access and barangay assignment required.',
     'Admin access required',
   )
-  getOperators(@CurrentUserId() userId: string) {
-    return this.usersService.getOperators(userId);
+  getOperators(
+    @CurrentUser() user: RequestUser,
+    @Query('barangayId') barangayId?: string,
+  ) {
+    return this.usersService.getOperators(user, barangayId);
   }
 
+  @AdminOnly()
   @Patch('operators/:id/status')
   @ApiOperation({
     summary: '[Admin] Update operator status',
@@ -94,14 +114,50 @@ export class UsersAdminController {
     'Operator not found in your barangay',
   )
   updateOperatorStatus(
-    @CurrentUserId() userId: string,
+    @CurrentUser() user: RequestUser,
     @Param('id') operatorId: string,
     @Body() body: UpdateOperatorStatusDto,
   ) {
     return this.usersService.updateOperatorStatus(
-      userId,
+      user,
       operatorId,
       body.status,
+    );
+  }
+
+  @Post('admin/change-password')
+  @ApiOperation({
+    summary: '[Admin] Change password and activate pending admin account',
+    description:
+      'Verifies currentPassword in Clerk, sets newPassword, and flips admin status from pending to active.',
+  })
+  @ApiBody({ type: ChangePasswordDto })
+  @ApiResponse({
+    status: 201,
+    description: 'Password updated and admin account activated.',
+    content: {
+      'application/json': { example: successExample(profileExample) },
+    },
+  })
+  @ApiErrorExample(
+    400,
+    'Current password incorrect or weak new password.',
+    'Current password is incorrect',
+  )
+  @ApiErrorExample(
+    401,
+    'Authentication required.',
+    'Authentication token missing',
+  )
+  @ApiErrorExample(403, 'Admin access required.', 'Admin access required')
+  changePassword(
+    @CurrentUser() user: RequestUser,
+    @Body() body: ChangePasswordDto,
+  ) {
+    return this.usersService.changeAdminPassword(
+      user,
+      body.currentPassword,
+      body.newPassword,
     );
   }
 }

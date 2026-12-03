@@ -1,10 +1,11 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
+import type { RequestUser } from '../../core/types/auth.types';
+import { resolveUserBarangayScope } from '../../core/utils/barangay-scope';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import {
   BARANGAY_CODE_MAX_ATTEMPTS,
@@ -39,26 +40,37 @@ export class BarangaysService {
     return barangay;
   }
 
-  private async adminBarangayId(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { barangayId: true },
-    });
-    if (!user?.barangayId)
-      throw new ForbiddenException('Admin barangay required');
-    return user.barangayId;
+  private async adminBarangayId(
+    userOrId: string | RequestUser,
+    requestedBarangayId?: string,
+  ) {
+    const scope = await resolveUserBarangayScope(
+      this.prisma,
+      userOrId,
+      requestedBarangayId,
+      { requiredForUser: true },
+    );
+    if (!scope.barangayId) {
+      throw new BadRequestException(
+        'barangayId query parameter is required for superadmin',
+      );
+    }
+    return scope.barangayId;
   }
 
-  async getCode(userId: string) {
-    const id = await this.adminBarangayId(userId);
+  async getCode(userOrId: string | RequestUser, requestedBarangayId?: string) {
+    const id = await this.adminBarangayId(userOrId, requestedBarangayId);
     return this.prisma.barangay.findUniqueOrThrow({
       where: { id },
       select: { code: true },
     });
   }
 
-  async rotateCode(userId: string) {
-    const id = await this.adminBarangayId(userId);
+  async rotateCode(
+    userOrId: string | RequestUser,
+    requestedBarangayId?: string,
+  ) {
+    const id = await this.adminBarangayId(userOrId, requestedBarangayId);
     const barangay = await this.prisma.barangay.findUnique({
       where: { id },
       select: { id: true },

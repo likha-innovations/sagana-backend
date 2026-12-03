@@ -18,7 +18,11 @@ import {
 import { NotificationsService } from './notifications.service';
 import { NotificationQueryDto } from './dto/notification-query.dto';
 import { CreateNotificationDto } from './dto/create-notification.dto';
-import { CurrentUserId } from '../../core/decorators/current-user.decorator';
+import {
+  CurrentUser,
+  CurrentUserId,
+} from '../../core/decorators/current-user.decorator';
+import type { RequestUser } from '../../core/types/auth.types';
 import { ApiErrorExample } from '../../core/swagger/examples';
 
 @ApiTags('Notifications')
@@ -71,10 +75,13 @@ export class NotificationsController {
     description: 'List of notifications',
   })
   findAll(
-    @CurrentUserId() userId: string,
+    @CurrentUser() user: RequestUser,
     @Query() query: NotificationQueryDto,
+    @Query('barangayId') barangayId?: string,
   ) {
-    return this.notificationsService.findAll(userId, query);
+    return barangayId !== undefined
+      ? this.notificationsService.findAll(user, query, barangayId)
+      : this.notificationsService.findAll(user, query);
   }
 
   @Get('unread-count')

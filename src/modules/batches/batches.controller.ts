@@ -8,7 +8,11 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { CurrentUserId } from '../../core/decorators/current-user.decorator';
+import {
+  CurrentUser,
+  CurrentUserId,
+} from '../../core/decorators/current-user.decorator';
+import type { RequestUser } from '../../core/types/auth.types';
 import { BatchesService } from './batches.service';
 import { ApiErrorExample } from '../../core/swagger/examples';
 import { CreateBatchDto } from './dto/create-batch.dto';
@@ -74,6 +78,11 @@ export class BatchesController {
   constructor(private readonly batches: BatchesService) {}
 
   @Get('batches')
+  @ApiQuery({
+    name: 'barangayId',
+    required: false,
+    description: 'Optional barangay filter (superadmin only)',
+  })
   @ApiOperation({
     summary: '[Shared] List batches',
     description:
@@ -94,8 +103,13 @@ export class BatchesController {
     'User profile not found.',
     'Authenticated user not found',
   )
-  list(@CurrentUserId() userId: string) {
-    return this.batches.list(userId);
+  list(
+    @CurrentUser() user: RequestUser,
+    @Query('barangayId') barangayId?: string,
+  ) {
+    return barangayId !== undefined
+      ? this.batches.list(user, barangayId)
+      : this.batches.list(user);
   }
 
   @Get('batches/:id')

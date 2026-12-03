@@ -4,6 +4,8 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { cleanupOpenApiDoc } from 'nestjs-zod';
 import { AppController } from './app.controller';
 import { AdminGuard } from './core/guards/admin.guard';
+import { OperatorGuard } from './core/guards/operator.guard';
+import { SuperAdminGuard } from './core/guards/superadmin.guard';
 import { PrismaService } from './infrastructure/database/prisma.service';
 import { BarangaysController } from './modules/barangays/barangays.controller';
 import { BarangaysService } from './modules/barangays/barangays.service';
@@ -17,6 +19,7 @@ import { TelemetryController } from './modules/telemetry/telemetry.controller';
 import { TelemetryService } from './modules/telemetry/telemetry.service';
 import { UsersAdminController } from './modules/users/users-admin.controller';
 import { UsersOperatorController } from './modules/users/users-operator.controller';
+import { UsersSuperAdminController } from './modules/users/users-superadmin.controller';
 import { UsersService } from './modules/users/users.service';
 
 describe('Swagger documentation', () => {
@@ -32,6 +35,7 @@ describe('Swagger documentation', () => {
         TelemetryController,
         UsersAdminController,
         UsersOperatorController,
+        UsersSuperAdminController,
       ],
       providers: [
         BarangaysService,
@@ -41,6 +45,8 @@ describe('Swagger documentation', () => {
         TelemetryService,
         UsersService,
         AdminGuard,
+        OperatorGuard,
+        SuperAdminGuard,
         PrismaService,
       ].map((provide) => ({ provide, useValue: {} })),
     }).compile();
@@ -57,6 +63,9 @@ describe('Swagger documentation', () => {
       ['get', '/me', 'Profile', 'Shared'],
       ['patch', '/me', 'Profile', 'Shared'],
       ['post', '/me/barangay-code', 'Profile', 'Shared'],
+      ['post', '/admin/change-password', 'Users', 'Admin'],
+      ['post', '/superadmin/admins', 'Users', 'Superadmin'],
+      ['get', '/superadmin/admins', 'Users', 'Superadmin'],
       ['get', '/barangays', 'Barangays', 'Public'],
       ['post', '/barangays/validate-code', 'Barangays', 'Public'],
       ['get', '/barangays/code', 'Barangays', 'Admin'],
