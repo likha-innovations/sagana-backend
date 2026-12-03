@@ -332,27 +332,40 @@ export class UsersService {
       throw err;
     }
 
-    const user = await this.prisma.user.upsert({
-      where: { id: clerkUserId },
-      update: {
-        email: input.email,
-        firstName: input.firstName ?? null,
-        lastName: input.lastName ?? null,
-        role: 'admin',
-        barangayId: barangay.id,
-        status: 'pending',
-      },
-      create: {
-        id: clerkUserId,
-        email: input.email,
-        firstName: input.firstName ?? null,
-        lastName: input.lastName ?? null,
-        role: 'admin',
-        barangayId: barangay.id,
-        status: 'pending',
-      },
-      include: { barangay: barangayProfile },
-    });
+    let user;
+    try {
+      user = await this.prisma.user.upsert({
+        where: { id: clerkUserId },
+        update: {
+          email: input.email,
+          firstName: input.firstName ?? null,
+          lastName: input.lastName ?? null,
+          role: 'admin',
+          barangayId: barangay.id,
+          status: 'pending',
+        },
+        create: {
+          id: clerkUserId,
+          email: input.email,
+          firstName: input.firstName ?? null,
+          lastName: input.lastName ?? null,
+          role: 'admin',
+          barangayId: barangay.id,
+          status: 'pending',
+        },
+        include: { barangay: barangayProfile },
+      });
+    } catch (err) {
+      try {
+        await clerk.users.deleteUser(clerkUserId);
+      } catch (cleanupErr) {
+        this.logger.warn(
+          `Failed to roll back Clerk user ${clerkUserId} after DB error: ${cleanupErr}`,
+          UsersService.name,
+        );
+      }
+      throw err;
+    }
 
     const emailSent = await this.sendAdminInviteEmail(
       input.email,
@@ -385,20 +398,49 @@ export class UsersService {
       secretKey: process.env.CLERK_SECRET_KEY,
     });
 
+    const existing = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { status: true },
+    });
+    const isPending = existing?.status === 'pending';
+
+    let clerkUser: Awaited<ReturnType<typeof clerk.users.getUser>> | null =
+      null;
     try {
       await clerk.users.verifyPassword({ userId, password: currentPassword });
     } catch {
+      // Recovery path: Clerk activation already succeeded on an earlier attempt, but local row is still pending
+      if (isPending) {
+        clerkUser = await clerk.users.getUser(userId);
+        if (clerkUser.publicMetadata?.status === 'active') {
+          try {
+            await clerk.users.verifyPassword({ userId, password: newPassword });
+            const reconciled = await this.prisma.user.update({
+              where: { id: userId },
+              data: { status: 'active' },
+              include: { barangay: barangayProfile },
+            });
+            return presentUser(reconciled);
+          } catch {
+            // Fall through to incorrect password error
+          }
+        }
+      }
       throw new BadRequestException('Current password is incorrect');
     }
 
     try {
-      const clerkUser = await clerk.users.getUser(userId);
+      clerkUser ??= await clerk.users.getUser(userId);
       await clerk.users.updateUser(userId, {
         password: newPassword,
-        publicMetadata: {
-          ...(clerkUser.publicMetadata || {}),
-          status: 'active',
-        },
+        ...(isPending
+          ? {
+              publicMetadata: {
+                ...(clerkUser.publicMetadata || {}),
+                status: 'active',
+              },
+            }
+          : {}),
       });
     } catch (err: unknown) {
       const clerkErr = err as {
@@ -414,11 +456,16 @@ export class UsersService {
       throw err;
     }
 
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: { status: 'active' },
-      include: { barangay: barangayProfile },
-    });
+    const updated = isPending
+      ? await this.prisma.user.update({
+          where: { id: userId },
+          data: { status: 'active' },
+          include: { barangay: barangayProfile },
+        })
+      : await this.prisma.user.findUniqueOrThrow({
+          where: { id: userId },
+          include: { barangay: barangayProfile },
+        });
     return presentUser(updated);
   }
 
