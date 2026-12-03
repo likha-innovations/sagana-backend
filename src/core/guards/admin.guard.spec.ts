@@ -62,4 +62,28 @@ describe('AdminGuard', () => {
       new ForbiddenException('Admin access required'),
     );
   });
+
+  it('allows access when user has superadmin role', () => {
+    const context = createMockContext({
+      id: 'super_1',
+      role: 'superadmin',
+      barangayId: null,
+      status: 'active',
+    });
+
+    expect(guard.canActivate(context)).toBe(true);
+  });
+
+  it('throws ForbiddenException when admin has pending status', () => {
+    const context = createMockContext({
+      id: 'admin_pending',
+      role: 'admin',
+      barangayId: 'brgy_1',
+      status: 'pending',
+    });
+
+    expect(() => guard.canActivate(context)).toThrow(
+      new ForbiddenException('Password change required'),
+    );
+  });
 });
