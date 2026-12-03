@@ -58,7 +58,8 @@ erDiagram
     users {
         string id PK "Clerk User ID (user_...)"
         string barangayId FK
-        string fullName "Optional"
+        string firstName "Optional"
+        string lastName "Optional"
         datetime birthday "Optional"
         string email UK
         string role "operator | admin"

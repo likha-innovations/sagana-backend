@@ -24,6 +24,8 @@ export interface StandardResponse<T> {
   "data": {
     "id": "user_2xABC123456",
     "barangayId": "cm123abc...",
+    "firstName": "Juan",
+    "lastName": "Dela Cruz",
     "fullName": "Juan Dela Cruz",
     "birthday": "1995-05-15T00:00:00.000Z",
     "email": "juan@example.com",
