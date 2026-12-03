@@ -4,6 +4,8 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import type { RequestUser } from '../../core/types/auth.types';
+import { resolveUserBarangayScope } from '../../core/utils/barangay-scope';
 import { Prisma, type Notification } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
@@ -44,34 +46,43 @@ export class MachinesService {
     @Optional() private readonly telemetryGateway?: TelemetryGateway,
   ) {}
 
-  private async getBarangayId(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { barangayId: true },
-    });
-    if (!user) {
-      throw new NotFoundException('Authenticated user not found in database');
-    }
-    return user.barangayId;
+  private async scope(
+    userOrId: string | RequestUser,
+    requestedBarangayId?: string,
+  ) {
+    return resolveUserBarangayScope(
+      this.prisma,
+      userOrId,
+      requestedBarangayId,
+      { notFoundMessage: 'Authenticated user not found in database' },
+    );
   }
 
-  async findAll(userId: string) {
-    const barangayId = await this.getBarangayId(userId);
-    if (!barangayId) return [];
+  async findAll(userOrId: string | RequestUser, requestedBarangayId?: string) {
+    const scope = await this.scope(userOrId, requestedBarangayId);
+    if (!scope.isSuperAdmin && !scope.barangayId) return [];
     const machines = await this.prisma.machine.findMany({
-      where: { barangayId, removedAt: null },
+      where: {
+        ...(scope.barangayId ? { barangayId: scope.barangayId } : {}),
+        removedAt: null,
+      },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     return Promise.all(machines.map((m) => this.attachLatestReadings(m)));
   }
 
-  async findOne(userId: string, id: string) {
-    const barangayId = await this.getBarangayId(userId);
-    const machine = barangayId
-      ? await this.prisma.machine.findFirst({
-          where: { id, barangayId, removedAt: null },
-        })
-      : null;
+  async findOne(userOrId: string | RequestUser, id: string) {
+    const scope = await this.scope(userOrId);
+    const machine =
+      scope.isSuperAdmin || scope.barangayId
+        ? await this.prisma.machine.findFirst({
+            where: {
+              id,
+              ...(scope.barangayId ? { barangayId: scope.barangayId } : {}),
+              removedAt: null,
+            },
+          })
+        : null;
     if (!machine) throw new NotFoundException('Machine not found');
     return this.attachLatestReadings(machine);
   }

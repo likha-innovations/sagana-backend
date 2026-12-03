@@ -1,13 +1,15 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { BarangaysService } from './barangays.service';
 import { Public } from '../../core/decorators/public.decorator';
 import { AdminOnly } from '../../core/decorators/admin-only.decorator';
-import { CurrentUserId } from '../../core/decorators/current-user.decorator';
+import { CurrentUser } from '../../core/decorators/current-user.decorator';
+import type { RequestUser } from '../../core/types/auth.types';
 import {
   ApiBearerAuth,
   ApiBody,
   ApiOperation,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -72,6 +74,11 @@ export class BarangaysController {
   @AdminOnly()
   @Get('code')
   @ApiBearerAuth()
+  @ApiQuery({
+    name: 'barangayId',
+    required: false,
+    description: 'Target barangay ID (required for superadmin)',
+  })
   @ApiOperation({
     summary: '[Admin] Get barangay code',
     description:
@@ -94,13 +101,21 @@ export class BarangaysController {
     'Admin access and barangay assignment required.',
     'Admin access required',
   )
-  getCode(@CurrentUserId() userId: string) {
-    return this.barangaysService.getCode(userId);
+  getCode(
+    @CurrentUser() user: RequestUser,
+    @Query('barangayId') barangayId?: string,
+  ) {
+    return this.barangaysService.getCode(user, barangayId);
   }
 
   @AdminOnly()
   @Post('code/rotate')
   @ApiBearerAuth()
+  @ApiQuery({
+    name: 'barangayId',
+    required: false,
+    description: 'Target barangay ID (required for superadmin)',
+  })
   @ApiOperation({
     summary: '[Admin] Rotate barangay code',
     description: 'Replaces the code for the admin’s assigned barangay.',
@@ -123,7 +138,10 @@ export class BarangaysController {
     'Admin access required',
   )
   @ApiErrorExample(404, 'Barangay not found.', 'Barangay not found')
-  rotateCode(@CurrentUserId() userId: string) {
-    return this.barangaysService.rotateCode(userId);
+  rotateCode(
+    @CurrentUser() user: RequestUser,
+    @Query('barangayId') barangayId?: string,
+  ) {
+    return this.barangaysService.rotateCode(user, barangayId);
   }
 }

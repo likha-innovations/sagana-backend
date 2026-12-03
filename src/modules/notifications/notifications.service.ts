@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
+import type { RequestUser } from '../../core/types/auth.types';
+import { resolveUserBarangayScope } from '../../core/utils/barangay-scope';
 import { LoggerService } from '../../core/logger/logger.service';
 import { createWithUniqueIdRetry, generateId } from '../../core/utils/ids';
 import { TelemetryGateway } from '../telemetry/telemetry.gateway';
@@ -31,26 +33,31 @@ export class NotificationsService {
     @Optional() private readonly telemetryGateway?: TelemetryGateway,
   ) {}
 
-  private async getBarangayId(userId: string): Promise<string | null> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { barangayId: true },
-    });
-    if (!user) {
-      throw new NotFoundException('Authenticated user not found in database');
-    }
-    return user.barangayId;
+  private async scope(
+    userOrId: string | RequestUser,
+    requestedBarangayId?: string,
+  ) {
+    return resolveUserBarangayScope(
+      this.prisma,
+      userOrId,
+      requestedBarangayId,
+      { notFoundMessage: 'Authenticated user not found in database' },
+    );
   }
 
-  async findAll(userId: string, query: NotificationQueryDto) {
-    const barangayId = await this.getBarangayId(userId);
-    if (!barangayId) return [];
+  async findAll(
+    userOrId: string | RequestUser,
+    query: NotificationQueryDto,
+    requestedBarangayId?: string,
+  ) {
+    const scope = await this.scope(userOrId, requestedBarangayId);
+    if (!scope.isSuperAdmin && !scope.barangayId) return [];
 
     // Routine automation logs are reserved for machine settings automation logs view, not notification bell
     // Critical automation alerts (emergency stop, hardware alarm) remain in notification bell
     return this.prisma.notification.findMany({
       where: {
-        barangayId,
+        ...(scope.barangayId ? { barangayId: scope.barangayId } : {}),
         NOT: {
           type: 'automation',
           severity: { not: 'critical' },
@@ -63,14 +70,17 @@ export class NotificationsService {
     });
   }
 
-  async getUnreadCount(userId: string): Promise<{ unreadCount: number }> {
-    const barangayId = await this.getBarangayId(userId);
-    if (!barangayId) return { unreadCount: 0 };
+  async getUnreadCount(
+    userOrId: string | RequestUser,
+    requestedBarangayId?: string,
+  ): Promise<{ unreadCount: number }> {
+    const scope = await this.scope(userOrId, requestedBarangayId);
+    if (!scope.isSuperAdmin && !scope.barangayId) return { unreadCount: 0 };
 
     // Exclude routine automation logs from the notification badge counter, while keeping critical alerts
     const unreadCount = await this.prisma.notification.count({
       where: {
-        barangayId,
+        ...(scope.barangayId ? { barangayId: scope.barangayId } : {}),
         NOT: {
           type: 'automation',
           severity: { not: 'critical' },
@@ -83,16 +93,19 @@ export class NotificationsService {
   }
 
   async markAsRead(
-    userId: string,
+    userOrId: string | RequestUser,
     id: string,
   ): Promise<{ success: boolean; id: string }> {
-    const barangayId = await this.getBarangayId(userId);
-    if (!barangayId) {
+    const scope = await this.scope(userOrId);
+    if (!scope.isSuperAdmin && !scope.barangayId) {
       throw new NotFoundException('Notification not found');
     }
 
     const notification = await this.prisma.notification.findFirst({
-      where: { id, barangayId },
+      where: {
+        id,
+        ...(scope.barangayId ? { barangayId: scope.barangayId } : {}),
+      },
     });
 
     if (!notification) {
@@ -111,15 +124,17 @@ export class NotificationsService {
   }
 
   async markAllAsRead(
-    userId: string,
+    userOrId: string | RequestUser,
+    requestedBarangayId?: string,
   ): Promise<{ success: boolean; count: number }> {
-    const barangayId = await this.getBarangayId(userId);
-    if (!barangayId) return { success: true, count: 0 };
+    const scope = await this.scope(userOrId, requestedBarangayId);
+    if (!scope.isSuperAdmin && !scope.barangayId)
+      return { success: true, count: 0 };
 
     // ponytail: native Prisma updateMany avoids looping over individual records
     const result = await this.prisma.notification.updateMany({
       where: {
-        barangayId,
+        ...(scope.barangayId ? { barangayId: scope.barangayId } : {}),
         NOT: {
           type: 'automation',
           severity: { not: 'critical' },
@@ -184,7 +199,7 @@ export class NotificationsService {
   }
 
   async createForUser(userId: string, dto: CreateNotificationDto) {
-    const barangayId = await this.getBarangayId(userId);
+    const { barangayId } = await this.scope(userId);
     if (!barangayId) {
       throw new BadRequestException(
         'User has no assigned barangay to broadcast notifications to',

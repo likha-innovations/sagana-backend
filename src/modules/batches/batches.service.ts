@@ -12,6 +12,8 @@ import {
   generateId,
 } from '../../core/utils/ids';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
+import type { RequestUser } from '../../core/types/auth.types';
+import { resolveUserBarangayScope } from '../../core/utils/barangay-scope';
 import { MqttService } from '../../infrastructure/mqtt/mqtt.service';
 import { extractSensorMetrics } from '../telemetry/sensor-payload.util';
 
@@ -71,51 +73,71 @@ export class BatchesService {
     }
   }
 
-  private async barangay(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { barangayId: true },
-    });
-    if (!user) throw new NotFoundException('Authenticated user not found');
-    return user.barangayId;
+  private async scope(
+    userOrId: string | RequestUser,
+    requestedBarangayId?: string,
+  ) {
+    return resolveUserBarangayScope(
+      this.prisma,
+      userOrId,
+      requestedBarangayId,
+      { notFoundMessage: 'Authenticated user not found' },
+    );
   }
 
-  private async machine(userId: string, machineId: string) {
-    const barangayId = await this.barangay(userId);
+  private async machine(userOrId: string | RequestUser, machineId: string) {
+    const scope = await this.scope(userOrId);
     const machine =
-      barangayId &&
-      (await this.prisma.machine.findFirst({
-        where: { id: machineId, barangayId, removedAt: null },
-      }));
+      scope.isSuperAdmin || scope.barangayId
+        ? await this.prisma.machine.findFirst({
+            where: {
+              id: machineId,
+              ...(scope.barangayId ? { barangayId: scope.barangayId } : {}),
+              removedAt: null,
+            },
+          })
+        : null;
     if (!machine) throw new NotFoundException('Machine not found');
     return machine;
   }
 
-  async list(userId: string) {
-    const barangayId = await this.barangay(userId);
-    if (!barangayId) return [];
+  async list(userOrId: string | RequestUser, requestedBarangayId?: string) {
+    const scope = await this.scope(userOrId, requestedBarangayId);
+    if (!scope.isSuperAdmin && !scope.barangayId) return [];
     const batches = await this.prisma.compostBatch.findMany({
-      where: { machine: { barangayId, removedAt: null } },
+      where: {
+        machine: {
+          ...(scope.barangayId ? { barangayId: scope.barangayId } : {}),
+          removedAt: null,
+        },
+      },
       include,
       orderBy: { startDate: 'desc' },
     });
     return batches.map(present);
   }
 
-  private async find(userId: string, id: string) {
-    const barangayId = await this.barangay(userId);
+  private async find(userOrId: string | RequestUser, id: string) {
+    const scope = await this.scope(userOrId);
     const batch =
-      barangayId &&
-      (await this.prisma.compostBatch.findFirst({
-        where: { id, machine: { barangayId, removedAt: null } },
-        include,
-      }));
+      scope.isSuperAdmin || scope.barangayId
+        ? await this.prisma.compostBatch.findFirst({
+            where: {
+              id,
+              machine: {
+                ...(scope.barangayId ? { barangayId: scope.barangayId } : {}),
+                removedAt: null,
+              },
+            },
+            include,
+          })
+        : null;
     if (!batch) throw new NotFoundException('Batch not found');
     return batch;
   }
 
-  async get(userId: string, id: string) {
-    return present(await this.find(userId, id));
+  async get(userOrId: string | RequestUser, id: string) {
+    return present(await this.find(userOrId, id));
   }
 
   async create(

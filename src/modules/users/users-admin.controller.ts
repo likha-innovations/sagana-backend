@@ -1,14 +1,16 @@
-import { Body, Controller, Get, Param, Patch } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Query } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiBody,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
 import { AdminOnly } from '../../core/decorators/admin-only.decorator';
-import { CurrentUserId } from '../../core/decorators/current-user.decorator';
+import { CurrentUser } from '../../core/decorators/current-user.decorator';
+import type { RequestUser } from '../../core/types/auth.types';
 import { UsersService } from './users.service';
 import { UpdateOperatorStatusDto } from './dto/update-operator-status.dto';
 import {
@@ -26,6 +28,11 @@ export class UsersAdminController {
   constructor(private readonly usersService: UsersService) {}
 
   @Get('operators')
+  @ApiQuery({
+    name: 'barangayId',
+    required: false,
+    description: 'Optional barangay filter (superadmin only)',
+  })
   @ApiOperation({
     summary: '[Admin] List barangay operators',
     description:
@@ -48,8 +55,11 @@ export class UsersAdminController {
     'Admin access and barangay assignment required.',
     'Admin access required',
   )
-  getOperators(@CurrentUserId() userId: string) {
-    return this.usersService.getOperators(userId);
+  getOperators(
+    @CurrentUser() user: RequestUser,
+    @Query('barangayId') barangayId?: string,
+  ) {
+    return this.usersService.getOperators(user, barangayId);
   }
 
   @Patch('operators/:id/status')
@@ -94,12 +104,12 @@ export class UsersAdminController {
     'Operator not found in your barangay',
   )
   updateOperatorStatus(
-    @CurrentUserId() userId: string,
+    @CurrentUser() user: RequestUser,
     @Param('id') operatorId: string,
     @Body() body: UpdateOperatorStatusDto,
   ) {
     return this.usersService.updateOperatorStatus(
-      userId,
+      user,
       operatorId,
       body.status,
     );

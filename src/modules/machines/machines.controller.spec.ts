@@ -86,7 +86,7 @@ describe('Machine read access', () => {
     expect(response.body.data).toEqual([machines[0]]);
     expect(prisma.user.findUnique).toHaveBeenCalledWith({
       where: { id: 'account' },
-      select: { barangayId: true },
+      select: { id: true, role: true, barangayId: true, status: true },
     });
     expect(prisma.machine.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
