@@ -18,7 +18,6 @@ import { BatchHistoryQueryDto } from './dto/batch-history-query.dto';
 const batchExample = {
   id: 'CB2611K9P2M4',
   machineId: 'M7K9P2X',
-  userId: 'user_2bX9K4M2P7Q1',
   status: 'completed',
   startDate: '2026-10-01T00:00:00.000Z',
   completionDate: '2026-10-10T00:00:00.000Z',

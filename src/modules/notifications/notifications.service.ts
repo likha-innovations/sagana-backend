@@ -16,7 +16,6 @@ export interface CreateNotificationInput {
   barangayId: string;
   machineId?: string | null;
   batchId?: string | null;
-  userId?: string | null;
   type: string;
   severity?: string;
   title: string;
@@ -144,7 +143,6 @@ export class NotificationsService {
           barangayId: input.barangayId,
           machineId: input.machineId ?? null,
           batchId: input.batchId ?? null,
-          userId: input.userId ?? null,
           type: input.type,
           severity: input.severity ?? 'info',
           title: input.title,
@@ -166,7 +164,6 @@ export class NotificationsService {
         barangayId: notification.barangayId,
         machineId: notification.machineId,
         batchId: notification.batchId,
-        userId: notification.userId,
         type: notification.type,
         severity: notification.severity,
         title: notification.title,
@@ -198,7 +195,6 @@ export class NotificationsService {
       barangayId,
       machineId: dto.machineId,
       batchId: dto.batchId,
-      userId,
       type: dto.type,
       severity: dto.severity,
       title: dto.title,

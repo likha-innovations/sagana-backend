@@ -31,9 +31,7 @@ model User {
   verificationStatus String @default("unverified") @map("verification_status")
   createdAt  DateTime  @default(now()) @map("created_at")
 
-  barangay      Barangay?      @relation(fields: [barangayId], references: [id])
-  batches       CompostBatch[]
-  notifications Notification[]
+  barangay Barangay? @relation(fields: [barangayId], references: [id])
 
   @@map("users")
 }
@@ -62,7 +60,6 @@ model Machine {
 model CompostBatch {
   id             String    @id @default(cuid()) @map("batch_id")
   machineId      String    @map("machine_id")
-  userId         String    @map("user_id")
   totalWeight    Float     @map("total_weight")
   finalWeight    Float?    @map("final_weight")
   startDate      DateTime  @map("start_date")
@@ -70,7 +67,6 @@ model CompostBatch {
   status         String    @default("active")
 
   machine          Machine           @relation(fields: [machineId], references: [id])
-  user             User              @relation(fields: [userId], references: [id])
   feedstocks       BatchFeedstock[]
   compostingPhases CompostingPhase[]
   sensorReadings   SensorReading[]
@@ -145,7 +141,6 @@ model Notification {
   barangayId String    @map("barangay_id")
   machineId  String?   @map("machine_id")
   batchId    String?   @map("batch_id")
-  userId     String?   @map("user_id")
   type       String    @map("type")
   severity   String    @default("info") @map("severity")
   title      String    @map("title")
@@ -158,7 +153,6 @@ model Notification {
   barangay Barangay      @relation(fields: [barangayId], references: [id])
   machine  Machine?      @relation(fields: [machineId], references: [id])
   batch    CompostBatch? @relation(fields: [batchId], references: [id])
-  user     User?         @relation(fields: [userId], references: [id])
 
   @@index([barangayId, createdAt])
   @@index([barangayId, isRead])

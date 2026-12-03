@@ -37,7 +37,6 @@ Machines use `M`-prefixed 6-character IDs and compost batches use `CBYYMM`-prefi
 erDiagram
     barangays ||--o{ users : "has"
     barangays ||--o{ machines : "contains"
-    users ||--o{ compost_batches : "operates"
     machines ||--o{ compost_batches : "runs"
     machines ||--o{ sensors : "equipped with"
     compost_batches ||--o{ batch_feedstocks : "includes"
@@ -45,7 +44,6 @@ erDiagram
     compost_batches ||--o{ composting_phases : "progresses through"
     compost_batches ||--o{ sensor_readings : "captures"
     barangays ||--o{ notifications : "targets"
-    users ||--o{ notifications : "receives"
     machines ||--o{ notifications : "triggers"
     compost_batches ||--o{ notifications : "references"
 
@@ -85,7 +83,6 @@ erDiagram
     compost_batches {
         string id PK "CBYYMM-prefixed ID"
         string machineId FK
-        string userId FK
         float totalWeight "Total biomass kg"
         float finalWeight "Harvest yield kg (optional)"
         datetime startDate
@@ -135,7 +132,6 @@ erDiagram
     notifications {
         string id PK "cuid"
         string barangayId FK
-        string userId FK "Nullable (null = barangay-wide broadcast)"
         string machineId FK "Nullable"
         string batchId FK "Nullable"
         string type "Alert or automation type"

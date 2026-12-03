@@ -220,7 +220,6 @@ describe('NotificationsService', () => {
           barangayId: 'brgy_1',
           machineId: null,
           batchId: null,
-          userId: null,
           type: 'automation',
           severity: 'info',
           title: 'Blower Active',
@@ -274,7 +273,6 @@ describe('NotificationsService', () => {
         expect.objectContaining({
           data: expect.objectContaining({
             barangayId: 'brgy_10',
-            userId: 'user_1',
             title: 'Manual Alert',
           }),
         }),
