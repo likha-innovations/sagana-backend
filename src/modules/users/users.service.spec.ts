@@ -345,4 +345,97 @@ describe('UsersService', () => {
       }
     });
   });
+
+  describe('superadmin & password activation', () => {
+    it('createAdmin creates pending admin in Clerk + Postgres and returns temporaryPassword', async () => {
+      prismaService.barangay.findUnique.mockResolvedValue({
+        id: 'b1',
+        name: 'Barangay 1',
+      });
+      const createUser = jest.fn().mockResolvedValue({ id: 'clerk_admin_1' });
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { createUser },
+      } as never);
+      prismaService.user.upsert.mockResolvedValue({
+        id: 'clerk_admin_1',
+        email: 'a@example.com',
+        role: 'admin',
+        barangayId: 'b1',
+        status: 'pending',
+        firstName: 'Ada',
+        lastName: 'Admin',
+      });
+
+      const res = await service.createAdmin({
+        email: 'a@example.com',
+        barangayId: 'b1',
+        firstName: 'Ada',
+        lastName: 'Admin',
+      });
+
+      expect(createUser).toHaveBeenCalledWith(
+        expect.objectContaining({
+          emailAddress: ['a@example.com'],
+          publicMetadata: {
+            role: 'admin',
+            barangayId: 'b1',
+            status: 'pending',
+          },
+        }),
+      );
+      expect(res.temporaryPassword).toBeTruthy();
+      expect(res.emailSent).toBe(false);
+      expect(res.user.status).toBe('pending');
+    });
+
+    it('changePassword verifies currentPassword, updates Clerk, and activates user', async () => {
+      const verifyPassword = jest.fn().mockResolvedValue({ verified: true });
+      const getUser = jest.fn().mockResolvedValue({
+        publicMetadata: {
+          role: 'admin',
+          barangayId: 'b1',
+          status: 'pending',
+        },
+      });
+      const updateUser = jest.fn().mockResolvedValue({});
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { verifyPassword, getUser, updateUser },
+      } as never);
+      prismaService.user.update.mockResolvedValue({
+        id: 'clerk_admin_1',
+        role: 'admin',
+        barangayId: 'b1',
+        status: 'active',
+      });
+
+      const res = await service.changePassword(
+        'clerk_admin_1',
+        'TempPass123!',
+        'NewStrongPass123!',
+      );
+
+      expect(verifyPassword).toHaveBeenCalledWith({
+        userId: 'clerk_admin_1',
+        password: 'TempPass123!',
+      });
+      expect(updateUser).toHaveBeenCalledWith('clerk_admin_1', {
+        password: 'NewStrongPass123!',
+        publicMetadata: { role: 'admin', barangayId: 'b1', status: 'active' },
+      });
+      expect(res.status).toBe('active');
+    });
+
+    it('getOperators allows superadmin global or filtered access', async () => {
+      prismaService.user.findMany.mockResolvedValue([]);
+      await service.getOperators({
+        id: 's1',
+        role: 'superadmin',
+        barangayId: null,
+        status: 'active',
+      });
+      expect(prismaService.user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { role: 'operator' } }),
+      );
+    });
+  });
 });

@@ -1,14 +1,16 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
 import { createClerkClient } from '@clerk/backend';
+import { randomBytes } from 'node:crypto';
 import { normalizeBarangayCode } from '../barangays/barangay-code';
+import type { RequestUser } from '../../core/types/auth.types';
+import { resolveUserBarangayScope } from '../../core/utils/barangay-scope';
 
 const barangayProfile = {
   select: { id: true, name: true, status: true, createdAt: true },
@@ -195,15 +197,21 @@ export class UsersService {
     return presentUser(updated);
   }
 
-  async getOperators(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { barangayId: true },
-    });
-    if (!user?.barangayId)
-      throw new ForbiddenException('Admin barangay required');
+  async getOperators(
+    userOrId: string | RequestUser,
+    requestedBarangayId?: string,
+  ) {
+    const scope = await resolveUserBarangayScope(
+      this.prisma,
+      userOrId,
+      requestedBarangayId,
+      { requiredForUser: true },
+    );
     const operators = await this.prisma.user.findMany({
-      where: { role: 'operator', barangayId: user.barangayId },
+      where: {
+        role: 'operator',
+        ...(scope.barangayId ? { barangayId: scope.barangayId } : {}),
+      },
       include: { barangay: barangayProfile },
       orderBy: { createdAt: 'desc' },
     });
@@ -211,23 +219,26 @@ export class UsersService {
   }
 
   async updateOperatorStatus(
-    userId: string,
+    userOrId: string | RequestUser,
     operatorId: string,
     status: 'active' | 'suspended',
   ) {
-    const admin = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { barangayId: true },
-    });
-    if (!admin?.barangayId) {
-      throw new ForbiddenException('Admin barangay required');
-    }
+    const scope = await resolveUserBarangayScope(
+      this.prisma,
+      userOrId,
+      undefined,
+      {
+        requiredForUser: true,
+      },
+    );
 
     const operator = await this.prisma.user.findFirst({
       where: {
         id: operatorId,
         role: 'operator',
-        barangayId: admin.barangayId,
+        ...(scope.isSuperAdmin
+          ? {}
+          : { barangayId: scope.barangayId as string }),
       },
     });
 
@@ -266,5 +277,192 @@ export class UsersService {
       }
       return barangay;
     });
+  }
+
+  async createAdmin(input: {
+    email: string;
+    barangayId: string;
+    password?: string;
+    firstName?: string;
+    lastName?: string;
+  }) {
+    const barangay = await this.prisma.barangay.findUnique({
+      where: { id: input.barangayId },
+      select: { id: true, name: true },
+    });
+    if (!barangay) {
+      throw new NotFoundException('Barangay not found');
+    }
+
+    const temporaryPassword =
+      input.password || `${randomBytes(9).toString('base64url')}!A1`;
+    const clerk = createClerkClient({
+      secretKey: process.env.CLERK_SECRET_KEY,
+    });
+
+    let clerkUserId: string;
+    try {
+      const created = await clerk.users.createUser({
+        emailAddress: [input.email],
+        password: temporaryPassword,
+        ...(input.firstName ? { firstName: input.firstName } : {}),
+        ...(input.lastName ? { lastName: input.lastName } : {}),
+        publicMetadata: {
+          role: 'admin',
+          barangayId: barangay.id,
+          status: 'pending',
+        },
+      });
+      clerkUserId = created.id;
+    } catch (err: unknown) {
+      const clerkErr = err as {
+        status?: number;
+        errors?: Array<{ code?: string; message?: string }>;
+      };
+      const first = clerkErr?.errors?.[0];
+      if (first?.code === 'form_identifier_exists') {
+        throw new ConflictException('Email is already registered');
+      }
+      if (clerkErr?.status === 422 || first?.message) {
+        throw new BadRequestException(
+          first?.message || 'Invalid admin user payload',
+        );
+      }
+      throw err;
+    }
+
+    const user = await this.prisma.user.upsert({
+      where: { id: clerkUserId },
+      update: {
+        email: input.email,
+        firstName: input.firstName ?? null,
+        lastName: input.lastName ?? null,
+        role: 'admin',
+        barangayId: barangay.id,
+        status: 'pending',
+      },
+      create: {
+        id: clerkUserId,
+        email: input.email,
+        firstName: input.firstName ?? null,
+        lastName: input.lastName ?? null,
+        role: 'admin',
+        barangayId: barangay.id,
+        status: 'pending',
+      },
+      include: { barangay: barangayProfile },
+    });
+
+    const emailSent = await this.sendAdminInviteEmail(
+      input.email,
+      temporaryPassword,
+      barangay.name,
+    );
+
+    return { user: presentUser(user), temporaryPassword, emailSent };
+  }
+
+  async listAdmins() {
+    const admins = await this.prisma.user.findMany({
+      where: { role: 'admin' },
+      include: { barangay: barangayProfile },
+      orderBy: { createdAt: 'desc' },
+    });
+    return admins.map(presentUser);
+  }
+
+  async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ) {
+    const clerk = createClerkClient({
+      secretKey: process.env.CLERK_SECRET_KEY,
+    });
+
+    try {
+      await clerk.users.verifyPassword({ userId, password: currentPassword });
+    } catch {
+      throw new BadRequestException('Current password is incorrect');
+    }
+
+    try {
+      const clerkUser = await clerk.users.getUser(userId);
+      await clerk.users.updateUser(userId, {
+        password: newPassword,
+        publicMetadata: {
+          ...(clerkUser.publicMetadata || {}),
+          status: 'active',
+        },
+      });
+    } catch (err: unknown) {
+      const clerkErr = err as {
+        status?: number;
+        errors?: Array<{ message?: string }>;
+      };
+      if (clerkErr?.status === 422 || clerkErr?.errors?.[0]?.message) {
+        throw new BadRequestException(
+          clerkErr.errors?.[0]?.message ||
+            'Password does not meet requirements',
+        );
+      }
+      throw err;
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { status: 'active' },
+      include: { barangay: barangayProfile },
+    });
+    return presentUser(updated);
+  }
+
+  private async sendAdminInviteEmail(
+    to: string,
+    temporaryPassword: string,
+    barangayName: string,
+  ): Promise<boolean> {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) {
+      this.logger.warn(
+        `RESEND_API_KEY not set; skipping invite email to ${to}`,
+        UsersService.name,
+      );
+      return false;
+    }
+
+    const loginUrl = process.env.ADMIN_WEB_URL || 'http://localhost:3001';
+    const from =
+      process.env.EMAIL_FROM || 'Sagana <noreply@sagana.likhainnovations.tech>';
+
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from,
+          to: [to],
+          subject: `Your Sagana Admin Account (${barangayName})`,
+          html: `<p>Your Sagana admin account for <strong>${barangayName}</strong> has been created.</p><p><strong>Temporary password:</strong> <code>${temporaryPassword}</code></p><p><a href="${loginUrl}">Sign in here</a> — you will be asked to change your password on first login.</p>`,
+        }),
+      });
+      if (!res.ok) {
+        this.logger.warn(
+          `Failed to send admin invite email (${res.status})`,
+          UsersService.name,
+        );
+        return false;
+      }
+      return true;
+    } catch (err) {
+      this.logger.warn(
+        `Failed to send admin invite email: ${err}`,
+        UsersService.name,
+      );
+      return false;
+    }
   }
 }
