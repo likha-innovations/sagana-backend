@@ -28,6 +28,10 @@
     "db:down": "docker compose down",
     "db:reset": "docker compose down -v && docker compose up -d",
     "db:migrate:local": "dotenv run --override -f .env.local -- prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:migrate:staging": "dotenv run --override -f .env.staging -- prisma migrate deploy",
+    "db:migrate:prod": "dotenv run --override -f .env.production -- prisma migrate deploy",
+    "db:migrate:status": "prisma migrate status",
     "db:seed:local": "dotenv run --override -f .env.local -- prisma db seed",
     "db:studio:local": "dotenv run --override -f .env.local -- prisma studio",
     "start:local": "dotenv run --override -f .env.local -- nest start --watch"
