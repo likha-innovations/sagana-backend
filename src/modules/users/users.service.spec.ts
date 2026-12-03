@@ -196,6 +196,34 @@ describe('UsersService', () => {
       expect(args.create.role).toBe('operator');
       expect(args.create.barangayId).toBeNull();
     });
+
+    it('provisions superadmin role with null barangayId and ignores unsafeMetadata.status', async () => {
+      prismaService.user.findUnique.mockResolvedValue(null);
+      prismaService.user.upsert.mockResolvedValue({
+        id: 'super_1',
+        role: 'superadmin',
+        barangayId: null,
+        status: 'active',
+      });
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: {
+          getUser: jest.fn().mockResolvedValue({
+            emailAddresses: [{ emailAddress: 'super@example.com' }],
+            publicMetadata: { role: 'superadmin', barangayId: 'b1' },
+            unsafeMetadata: { status: 'suspended' },
+            firstName: 'Super',
+            lastName: 'Admin',
+          }),
+        },
+      } as never);
+      await service.getProfile('super_1');
+      const args = prismaService.user.upsert.mock.calls[0][0];
+      expect(args.create.role).toBe('superadmin');
+      expect(args.create.barangayId).toBeNull();
+      expect(args.create.status).toBe('active');
+      expect(args.update.role).toBe('superadmin');
+      expect(args.update.barangayId).toBeNull();
+    });
   });
 
   describe('updateProfile', () => {

@@ -45,16 +45,20 @@ export class ClerkAuthGuard implements CanActivate {
 
     if (isDevAuthAllowed && token.startsWith('dev_')) {
       const devIdentifier = token.replace(/^dev_/, '');
+      const isRoleToken =
+        devIdentifier === 'operator' ||
+        devIdentifier === 'admin' ||
+        devIdentifier === 'superadmin';
       let devUser: RequestUser | null = null;
       if (this.prisma?.user?.findFirst) {
         devUser = await this.prisma.user.findFirst({
-          where:
-            devIdentifier === 'operator' || devIdentifier === 'admin'
-              ? { role: devIdentifier }
-              : { OR: [{ id: devIdentifier }, { email: devIdentifier }] },
+          where: isRoleToken
+            ? { role: devIdentifier }
+            : { OR: [{ id: devIdentifier }, { email: devIdentifier }] },
           select: { id: true, role: true, barangayId: true, status: true },
         });
-        if (!devUser) {
+        // ponytail: don't fall back to an operator/admin row when dev_superadmin is requested without a DB row
+        if (!devUser && devIdentifier !== 'superadmin') {
           devUser = await this.prisma.user.findFirst({
             select: { id: true, role: true, barangayId: true, status: true },
           });
@@ -62,8 +66,12 @@ export class ClerkAuthGuard implements CanActivate {
       }
 
       request.user = {
-        id: devUser?.id ?? 'dev_user_1',
-        role: devUser?.role ?? 'operator',
+        id:
+          devUser?.id ??
+          (devIdentifier === 'superadmin' ? 'dev_superadmin_1' : 'dev_user_1'),
+        role:
+          devUser?.role ??
+          (devIdentifier === 'superadmin' ? 'superadmin' : 'operator'),
         barangayId: devUser?.barangayId ?? null,
         status: devUser?.status ?? 'active',
       };

@@ -71,15 +71,19 @@ export class UsersService {
           unsafeMetadata.birthday) as string | null;
         const birthday = birthdayRaw ? new Date(birthdayRaw) : null;
 
-        const status = (publicMetadata.status ||
-          unsafeMetadata.status ||
-          'active') as string;
+        const status =
+          (typeof publicMetadata.status === 'string' &&
+            publicMetadata.status) ||
+          'active';
 
-        const isAdmin = publicMetadata.role === 'admin';
-        const role = isAdmin ? 'admin' : 'operator';
+        const role =
+          publicMetadata.role === 'superadmin' ||
+          publicMetadata.role === 'admin'
+            ? publicMetadata.role
+            : 'operator';
 
         let barangayId: string | null = null;
-        if (isAdmin && typeof publicMetadata.barangayId === 'string') {
+        if (role === 'admin' && typeof publicMetadata.barangayId === 'string') {
           const candidate = publicMetadata.barangayId.trim();
           if (candidate) {
             const barangay = await this.prisma.barangay.findUnique({
@@ -100,8 +104,12 @@ export class UsersService {
             email,
             birthday,
             status,
-            ...(isAdmin ? { role: 'admin' } : {}),
-            ...(barangayId ? { barangayId } : {}),
+            ...(role !== 'operator' ? { role } : {}),
+            ...(role === 'superadmin'
+              ? { barangayId: null }
+              : barangayId
+                ? { barangayId }
+                : {}),
           },
           create: {
             id: userId,
