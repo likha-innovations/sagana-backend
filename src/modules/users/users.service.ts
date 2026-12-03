@@ -14,6 +14,15 @@ const barangayProfile = {
   select: { id: true, name: true, status: true, createdAt: true },
 } as const;
 
+function presentUser<
+  T extends { firstName?: string | null; lastName?: string | null },
+>(user: T) {
+  const firstName = user.firstName ?? null;
+  const lastName = user.lastName ?? null;
+  const fullName = [firstName, lastName].filter(Boolean).join(' ') || null;
+  return { ...user, firstName, lastName, fullName };
+}
+
 @Injectable()
 export class UsersService {
   constructor(
@@ -42,11 +51,21 @@ export class UsersService {
         const publicMetadata = clerkUser.publicMetadata || {};
         const unsafeMetadata = clerkUser.unsafeMetadata || {};
 
-        const fullName =
-          clerkUser.fullName ||
-          (unsafeMetadata.fullName as string | undefined) ||
-          `${clerkUser.firstName || ''} ${clerkUser.lastName || ''}`.trim() ||
-          null;
+        const clerkFirst = clerkUser.firstName?.trim() || null;
+        const clerkLast = clerkUser.lastName?.trim() || null;
+        const fallbackParts =
+          clerkFirst || clerkLast
+            ? []
+            : (
+                clerkUser.fullName ||
+                (unsafeMetadata.fullName as string | undefined) ||
+                ''
+              )
+                .trim()
+                .split(/\s+/)
+                .filter(Boolean);
+        const firstName = clerkFirst || fallbackParts[0] || null;
+        const lastName = clerkLast || fallbackParts.slice(1).join(' ') || null;
 
         const birthdayRaw = (publicMetadata.birthday ||
           unsafeMetadata.birthday) as string | null;
@@ -76,7 +95,8 @@ export class UsersService {
         user = await this.prisma.user.upsert({
           where: { id: userId },
           update: {
-            fullName,
+            firstName,
+            lastName,
             email,
             birthday,
             status,
@@ -85,7 +105,8 @@ export class UsersService {
           },
           create: {
             id: userId,
-            fullName,
+            firstName,
+            lastName,
             email,
             birthday,
             status,
@@ -103,7 +124,7 @@ export class UsersService {
       }
     }
 
-    return user;
+    return presentUser(user);
   }
 
   async updateProfile(
@@ -116,31 +137,54 @@ export class UsersService {
   ) {
     this.logger.log(`Updating profile for user ${userId}`, UsersService.name);
 
-    const user = await this.getProfile(userId);
+    await this.getProfile(userId);
 
-    const updateData: Record<string, unknown> = {};
+    const updateData: {
+      firstName?: string;
+      lastName?: string;
+      birthday?: Date | null;
+    } = {};
 
-    if (data.firstName !== undefined || data.lastName !== undefined) {
-      const parts = (user.fullName || '').split(' ');
-      const existingFirst = parts.length > 0 ? parts[0] : '';
-      const existingLast = parts.length > 1 ? parts.slice(1).join(' ') : '';
-
-      const first =
-        data.firstName !== undefined ? data.firstName : existingFirst;
-      const last = data.lastName !== undefined ? data.lastName : existingLast;
-
-      updateData.fullName = `${first} ${last}`.trim();
+    if (data.firstName !== undefined) {
+      updateData.firstName = data.firstName;
     }
-
+    if (data.lastName !== undefined) {
+      updateData.lastName = data.lastName;
+    }
     if (data.birthday !== undefined) {
       updateData.birthday = data.birthday ? new Date(data.birthday) : null;
     }
 
-    return this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id: userId },
       data: updateData,
       include: { barangay: barangayProfile },
     });
+
+    if (
+      (data.firstName !== undefined || data.lastName !== undefined) &&
+      process.env.CLERK_SECRET_KEY &&
+      !userId.startsWith('dev_')
+    ) {
+      try {
+        const clerk = createClerkClient({
+          secretKey: process.env.CLERK_SECRET_KEY,
+        });
+        await clerk.users.updateUser(userId, {
+          ...(data.firstName !== undefined
+            ? { firstName: data.firstName }
+            : {}),
+          ...(data.lastName !== undefined ? { lastName: data.lastName } : {}),
+        });
+      } catch (err) {
+        this.logger.warn(
+          `Failed to sync profile name to Clerk for ${userId}: ${err}`,
+          UsersService.name,
+        );
+      }
+    }
+
+    return presentUser(updated);
   }
 
   async getOperators(userId: string) {
@@ -150,11 +194,12 @@ export class UsersService {
     });
     if (!user?.barangayId)
       throw new ForbiddenException('Admin barangay required');
-    return this.prisma.user.findMany({
+    const operators = await this.prisma.user.findMany({
       where: { role: 'operator', barangayId: user.barangayId },
       include: { barangay: barangayProfile },
       orderBy: { createdAt: 'desc' },
     });
+    return operators.map(presentUser);
   }
 
   async updateOperatorStatus(
@@ -182,11 +227,12 @@ export class UsersService {
       throw new NotFoundException('Operator not found in your barangay');
     }
 
-    return this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id: operatorId },
       data: { status },
       include: { barangay: barangayProfile },
     });
+    return presentUser(updated);
   }
 
   async assignBarangay(userId: string, input: unknown) {

@@ -23,7 +23,8 @@ model Barangay {
 model User {
   id         String    @id @map("user_id") /// Clerk User ID (user_2bX...)
   barangayId String?   @map("barangay_id")
-  fullName   String?   @map("name")
+  firstName  String?   @map("first_name")
+  lastName   String?   @map("last_name")
   birthday   DateTime?
   email      String    @unique
   role       String    @default("operator")

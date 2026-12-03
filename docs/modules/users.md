@@ -43,6 +43,8 @@ The migration marks existing users as `verified`; newly created users default to
     "data": {
       "id": "user_2xABC123456",
       "barangayId": "cm123abc...",
+      "firstName": "Juan",
+      "lastName": "Dela Cruz",
       "fullName": "Juan Dela Cruz",
       "birthday": "1995-05-15T00:00:00.000Z",
       "email": "juan@example.com",
@@ -66,16 +68,15 @@ The migration marks existing users as `verified`; newly created users default to
 ---
 
 ### 2. `PATCH /me`
-Updates user profile fields with Zod validation. Supply at least one field; name parts are combined to form `fullName`.
+Updates user profile fields with Zod validation. Supply at least one field; `firstName` and `lastName` are persisted separately and returned alongside a merged `fullName`.
 
 * **Headers:** `Authorization: Bearer <clerk_session_token>`
 * **Request Body Schema (`UpdateProfileDto`):**
   ```typescript
   const updateProfileSchema = z.object({
-    firstName: z.string().min(2).optional(),
-    lastName: z.string().min(2).optional(),
-    birthday: z.string().optional(),
-    barangayId: z.string().optional(),
+    firstName: z.string().trim().min(2).optional(),
+    lastName: z.string().trim().min(2).optional(),
+    birthday: z.string().trim().optional(),
   });
   ```
 * **Sample Request Body:**
@@ -135,6 +136,8 @@ Retrieves operator accounts in the authenticated admin's assigned barangay. An a
       {
         "id": "user_2xABC123456",
         "barangayId": "cm123...",
+        "firstName": "Juan",
+        "lastName": "Dela Cruz",
         "fullName": "Juan Dela Cruz",
         "birthday": "1995-05-15T00:00:00.000Z",
         "email": "juan@example.com",

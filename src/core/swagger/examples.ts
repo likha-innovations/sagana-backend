@@ -28,6 +28,8 @@ export const barangayExample = { id: 'BRG4K9P2M', name: 'Sample Barangay' };
 export const profileExample = {
   id: 'user_2bX9K4M2P7Q1',
   barangayId: 'BRG4K9P2M',
+  firstName: 'Juan',
+  lastName: 'Dela Cruz',
   fullName: 'Juan Dela Cruz',
   birthday: null,
   email: 'juan@example.com',
