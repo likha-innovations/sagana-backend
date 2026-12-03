@@ -33,7 +33,6 @@ Lists all composting batches for machines belonging to the user's assigned baran
       {
         "id": "CB2610AB12CD",
         "machineId": "M123456",
-        "userId": "user_2xABC123",
         "status": "completed",
         "startDate": "2026-10-01T00:00:00.000Z",
         "completionDate": "2026-10-10T00:00:00.000Z",

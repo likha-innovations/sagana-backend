@@ -45,7 +45,6 @@ Stored in PostgreSQL via Prisma with composite indexes for fast paginated and un
 | `barangayId` | `String` | Foreign Key | Scopes alert strictly to operator's barangay |
 | `machineId` | `String?` | Foreign Key, Nullable | Associated machine (if triggered by hardware) |
 | `batchId` | `String?` | Foreign Key, Nullable | Associated active batch (if batch-specific) |
-| `userId` | `String?` | Foreign Key, Nullable | Recipient/creator user |
 | `type` | `String` | | Category: `machine`, `sensor`, `automation`, `system` |
 | `severity` | `String` | `@default("info")` | Priority: `info`, `warning`, `critical` |
 | `title` | `String` | | Alert headline (e.g. `Emergency Stop Triggered`) |

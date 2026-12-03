@@ -32,7 +32,6 @@ function present(batch: Batch) {
   return {
     id: batch.id,
     machineId: batch.machineId,
-    userId: batch.userId,
     status: batch.completionDate ? 'completed' : batch.status,
     startDate: batch.startDate,
     completionDate: batch.completionDate,
@@ -149,7 +148,6 @@ export class BatchesService {
           data: {
             id: generateBatchId(startDate),
             machineId: machine.id,
-            userId,
             totalWeight: input.feedstocks.reduce(
               (sum, item) => sum + item.weight,
               0,

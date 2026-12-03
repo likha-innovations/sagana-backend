@@ -515,8 +515,8 @@ async function main() {
   });
   await seedBarangayCodes(prisma);
 
-  // 2. Resolve an existing operator user read-only (never mutate users)
-  console.log('2. Resolving target operator user (read-only)...');
+  // 2. Resolve target barangay (preferring an existing user's barangay if present)
+  console.log('2. Resolving target barangay (read-only)...');
   const existingUser =
     (await prisma.user.findFirst({
       where: { barangayId: DEFAULT_SEED_BARANGAY_ID },
@@ -525,18 +525,9 @@ async function main() {
     (await prisma.user.findFirst({
       where: { barangayId: { not: null } },
       orderBy: { createdAt: 'asc' },
-    })) ??
-    (await prisma.user.findFirst({ orderBy: { createdAt: 'asc' } }));
-  if (!existingUser) {
-    console.warn(
-      '⚠️ No user found in database. Please register at least one user before running batch seed.',
-    );
-    return;
-  }
-  const seedBarangayId = existingUser.barangayId || DEFAULT_SEED_BARANGAY_ID;
-  console.log(
-    `Using operator: ${existingUser.fullName || existingUser.id} (${seedBarangayId})`,
-  );
+    }));
+  const seedBarangayId = existingUser?.barangayId || DEFAULT_SEED_BARANGAY_ID;
+  console.log(`Seeding machines and batches for barangay: ${seedBarangayId}`);
 
   // 3. Ensure standard Feedstocks exist without overwriting existing rows
   console.log('3. Ensuring Feedstocks catalog...');
@@ -679,7 +670,6 @@ async function main() {
     data: {
       id: m1BatchId,
       machineId: machine1.id,
-      userId: existingUser.id,
       totalWeight: 30.0,
       startDate: m1StartDate,
       completionDate: null,
@@ -748,7 +738,6 @@ async function main() {
     data: {
       id: m2BatchId,
       machineId: machine2.id,
-      userId: existingUser.id,
       totalWeight: 28.0,
       finalWeight: 16.8,
       startDate: m2StartDate,
@@ -832,7 +821,6 @@ async function main() {
     data: {
       id: m4BatchId,
       machineId: machine4.id,
-      userId: existingUser.id,
       totalWeight: 24.0,
       startDate: m4StartDate,
       completionDate: null,

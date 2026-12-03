@@ -249,7 +249,6 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
               barangayId: notif.barangayId,
               machineId: notif.machineId,
               batchId: notif.batchId,
-              userId: notif.userId,
               type: notif.type,
               severity: notif.severity,
               title: notif.title,
@@ -279,7 +278,6 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
               barangayId: notif.barangayId,
               machineId: notif.machineId,
               batchId: notif.batchId,
-              userId: notif.userId,
               type: notif.type,
               severity: notif.severity,
               title: notif.title,
@@ -418,7 +416,6 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
           barangayId: string;
           machineId: string | null;
           batchId: string | null;
-          userId: string | null;
           type: string;
           severity: string;
           title: string;
@@ -457,7 +454,6 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
               barangayId: notif.barangayId,
               machineId: notif.machineId,
               batchId: notif.batchId,
-              userId: notif.userId,
               type: notif.type,
               severity: notif.severity,
               title: notif.title,
@@ -622,7 +618,6 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
           barangayId: notif.barangayId,
           machineId: notif.machineId,
           batchId: notif.batchId,
-          userId: notif.userId,
           type: notif.type,
           severity: notif.severity,
           title: notif.title,
