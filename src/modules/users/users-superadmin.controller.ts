@@ -15,7 +15,7 @@ import {
   successExample,
 } from '../../core/swagger/examples';
 
-@ApiTags('Superadmin')
+@ApiTags('Users')
 @ApiErrorExample(500, 'Unexpected server error.', 'Internal server error')
 @ApiBearerAuth()
 @SuperAdminOnly()
