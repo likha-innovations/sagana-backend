@@ -74,7 +74,7 @@ The migration marks existing users as `verified`; newly created users default to
 ---
 
 ### 2. `PATCH /me`
-Updates user profile fields with Zod validation. Supply at least one field; `firstName` and `lastName` are persisted separately and returned alongside a merged `fullName`.
+Updates user profile fields with Zod validation. Supply at least one field; `firstName` and `lastName` are persisted separately in Postgres, synced to Clerk (`clerk.users.updateUser`), and returned alongside a computed `fullName`.
 
 * **Headers:** `Authorization: Bearer <clerk_session_token>`
 * **Request Body Schema (`UpdateProfileDto`):**
@@ -130,8 +130,8 @@ Validates an active barangay join code and associates the barangay with the auth
 
 ---
 
-### 4. `GET /operators`
-Retrieves operator accounts in the authenticated admin's assigned barangay. An admin role and barangay assignment are required.
+### 4. `GET /operators` & `PATCH /operators/:id/status`
+`GET /operators` retrieves operator accounts in the authenticated admin's assigned barangay (or accepts an optional `?barangayId=` filter for `superadmin`). `PATCH /operators/:id/status` toggles an operator's status between `active` and `suspended`.
 
 * **Headers:** `Authorization: Bearer <clerk_session_token>`
 * **Success Response (200 OK):**

@@ -62,8 +62,8 @@ erDiagram
         string lastName "Optional"
         datetime birthday "Optional"
         string email UK
-        string role "operator | admin"
-        string status "active"
+        string role "operator | admin | superadmin"
+        string status "active | pending | suspended"
         string verificationStatus "unverified | verified"
         datetime createdAt
     }
@@ -153,6 +153,13 @@ erDiagram
 ```bash
 # Push schema changes directly to development database
 pnpm prisma db push
+
+# Run local / staging / production Prisma migrations
+pnpm db:migrate:local
+pnpm db:migrate:deploy
+pnpm db:migrate:staging
+pnpm db:migrate:prod
+pnpm db:migrate:status
 
 # Generate Prisma Client and Zod types
 pnpm prisma generate
