@@ -3,7 +3,7 @@ import { UsersService } from './users.service';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
 import { createClerkClient } from '@clerk/backend';
-import * as emailModule from '../../core/email';
+import * as emailModule from '../../core/email/admin-invite.template';
 
 jest.mock('@clerk/backend', () => ({ createClerkClient: jest.fn() }));
 
