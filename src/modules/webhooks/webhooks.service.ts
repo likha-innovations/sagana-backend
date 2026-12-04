@@ -4,6 +4,7 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createClerkClient } from '@clerk/backend';
 import { verifyWebhook } from '@clerk/backend/webhooks';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
@@ -119,12 +120,107 @@ export class WebhooksService {
 
       if (evt.type === 'user.updated') {
         const updated = await this.prisma.user.updateMany({
-          where: { id: evt.data.id },
+          where: { id: evt.data.id, status: { not: 'deleting' } },
           data: adminData,
         });
 
         if (updated.count === 0) {
-          return { received: true, action: 'ignored', userId: evt.data.id };
+          const existing = await this.prisma.user.findUnique({
+            where: { id: evt.data.id },
+            select: { status: true },
+          });
+          if (existing?.status === 'deleting') {
+            return { received: true, action: 'ignored', userId: evt.data.id };
+          }
+
+          const secretKey =
+            this.configService.get<string>('CLERK_SECRET_KEY') ??
+            process.env.CLERK_SECRET_KEY;
+          if (!secretKey) {
+            return { received: true, action: 'ignored', userId: evt.data.id };
+          }
+
+          let clerkUser: Awaited<
+            ReturnType<ReturnType<typeof createClerkClient>['users']['getUser']>
+          >;
+          try {
+            clerkUser = await createClerkClient({ secretKey }).users.getUser(
+              evt.data.id,
+            );
+          } catch (err: unknown) {
+            const clerkErr = err as {
+              status?: number;
+              errors?: Array<{ code?: string }>;
+            };
+            const isNotFound =
+              clerkErr?.status === 404 ||
+              clerkErr?.errors?.[0]?.code === 'resource_not_found';
+            if (isNotFound) {
+              return { received: true, action: 'ignored', userId: evt.data.id };
+            }
+            throw err;
+          }
+
+          const livePublicMetadata = (clerkUser.publicMetadata ?? {}) as Record<
+            string,
+            unknown
+          >;
+          if (livePublicMetadata.role !== 'admin') {
+            return { received: true, action: 'ignored', userId: evt.data.id };
+          }
+
+          const livePrimaryEmail = clerkUser.emailAddresses?.find(
+            (entry) => entry.id === clerkUser.primaryEmailAddressId,
+          )?.emailAddress;
+          const liveEmail =
+            livePrimaryEmail ??
+            clerkUser.emailAddresses?.[0]?.emailAddress ??
+            '';
+          const liveFirstName = clerkUser.firstName?.trim() || null;
+          const liveLastName = clerkUser.lastName?.trim() || null;
+
+          let liveBarangayId: string | null = null;
+          if (
+            typeof livePublicMetadata.barangayId === 'string' &&
+            livePublicMetadata.barangayId.trim()
+          ) {
+            const barangay = await this.prisma.barangay.findUnique({
+              where: { id: livePublicMetadata.barangayId.trim() },
+              select: { id: true },
+            });
+            if (barangay) {
+              liveBarangayId = barangay.id;
+            }
+          }
+
+          const liveStatus =
+            typeof livePublicMetadata.status === 'string' &&
+            livePublicMetadata.status.trim()
+              ? livePublicMetadata.status.trim()
+              : undefined;
+
+          const liveAdminData = {
+            firstName: liveFirstName,
+            lastName: liveLastName,
+            ...(liveEmail ? { email: liveEmail } : {}),
+            role: 'admin' as const,
+            ...(liveBarangayId ? { barangayId: liveBarangayId } : {}),
+            ...(liveStatus ? { status: liveStatus } : {}),
+          };
+
+          await this.prisma.user.upsert({
+            where: { id: evt.data.id },
+            update: liveAdminData,
+            create: {
+              id: evt.data.id,
+              firstName: liveFirstName,
+              lastName: liveLastName,
+              email: liveEmail,
+              role: 'admin',
+              barangayId: liveBarangayId,
+              status: liveStatus ?? 'active',
+            },
+          });
         }
       } else {
         await this.prisma.user.upsert({

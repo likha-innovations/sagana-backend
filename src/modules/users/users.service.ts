@@ -449,52 +449,94 @@ export class UsersService {
     adminId: string,
     deleteAdminInClerk: boolean,
   ): Promise<{ found: boolean; deletedOperatorIds: string[] }> {
-    const admin = await this.prisma.user.findUnique({
-      where: { id: adminId },
-      select: { id: true, role: true, barangayId: true },
+    const plan = await this.prisma.$transaction(async (tx) => {
+      const admin = await tx.user.findUnique({
+        where: { id: adminId },
+        select: { id: true, role: true, barangayId: true },
+      });
+
+      if (!admin || admin.role !== 'admin') {
+        return { found: false, operatorIdsToDelete: [] as string[] };
+      }
+
+      let lockedAdmin = admin;
+      if (admin.barangayId) {
+        await tx.$queryRaw`
+          SELECT barangay_id FROM barangays
+          WHERE barangay_id = ${admin.barangayId} FOR UPDATE
+        `;
+        const refetched = await tx.user.findUnique({
+          where: { id: adminId },
+          select: { id: true, role: true, barangayId: true },
+        });
+        if (!refetched || refetched.role !== 'admin') {
+          return { found: false, operatorIdsToDelete: [] as string[] };
+        }
+        lockedAdmin = refetched;
+      }
+
+      await tx.user.updateMany({
+        where: { id: adminId, role: 'admin' },
+        data: { status: 'deleting' },
+      });
+
+      let operatorIdsToDelete: string[] = [];
+      if (lockedAdmin.barangayId) {
+        const remainingAdmins = await tx.user.count({
+          where: {
+            role: 'admin',
+            barangayId: lockedAdmin.barangayId,
+            id: { not: adminId },
+            status: { not: 'deleting' },
+          },
+        });
+        const operators =
+          remainingAdmins === 0
+            ? await tx.user.findMany({
+                where: {
+                  role: 'operator',
+                  barangayId: lockedAdmin.barangayId,
+                },
+                select: { id: true },
+              })
+            : await tx.user.findMany({
+                where: {
+                  role: 'operator',
+                  barangayId: lockedAdmin.barangayId,
+                  status: 'deleting',
+                },
+                select: { id: true },
+              });
+        operatorIdsToDelete = operators.map((op) => op.id);
+      }
+
+      return { found: true, operatorIdsToDelete };
     });
 
-    if (!admin || admin.role !== 'admin') {
+    if (!plan.found) {
       return { found: false, deletedOperatorIds: [] };
     }
 
-    let deletedOperatorIds: string[] = [];
-    if (admin.barangayId) {
-      const remainingAdmins = await this.prisma.user.count({
-        where: {
-          role: 'admin',
-          barangayId: admin.barangayId,
-          id: { not: adminId },
-        },
+    for (const operatorId of plan.operatorIdsToDelete) {
+      await this.prisma.user.updateMany({
+        where: { id: operatorId, role: 'operator' },
+        data: { status: 'deleting' },
       });
-      if (remainingAdmins === 0) {
-        const operators = await this.prisma.user.findMany({
-          where: { role: 'operator', barangayId: admin.barangayId },
-          select: { id: true },
-        });
-        deletedOperatorIds = operators.map((op) => op.id);
-      }
-    }
-
-    for (const operatorId of deletedOperatorIds) {
       await this.deleteClerkUserIfPresent(operatorId);
+      await this.prisma.user.deleteMany({
+        where: { id: operatorId, role: 'operator' },
+      });
     }
 
     if (deleteAdminInClerk) {
       await this.deleteClerkUserIfPresent(adminId);
     }
 
-    if (deletedOperatorIds.length > 0) {
-      await this.prisma.user.deleteMany({
-        where: { id: { in: deletedOperatorIds }, role: 'operator' },
-      });
-    }
-
     await this.prisma.user.deleteMany({
       where: { id: adminId, role: 'admin' },
     });
 
-    return { found: true, deletedOperatorIds };
+    return { found: true, deletedOperatorIds: plan.operatorIdsToDelete };
   }
 
   private async deleteClerkUserIfPresent(userId: string) {
