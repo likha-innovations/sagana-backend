@@ -48,4 +48,31 @@ describe('buildAdminInviteEmail', () => {
     expect(rendered.html).toContain('Hello,');
     expect(rendered.text).toContain('Hello,');
   });
+
+  it('recovers from asset read errors and uses the text-brand fallback', () => {
+    jest.isolateModules(() => {
+      jest.doMock('node:fs', () => {
+        const actual = jest.requireActual<typeof import('node:fs')>('node:fs');
+        return {
+          ...actual,
+          readFileSync: () => {
+            throw new Error('EACCES: permission denied');
+          },
+        };
+      });
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const isolated = require('./admin-invite.template') as typeof import('./admin-invite.template');
+      const rendered = isolated.buildAdminInviteEmail({
+        email: 'admin@barangay3.ph',
+        temporaryPassword: 'SecretPassword1!',
+        barangayName: 'Barangay 3',
+        loginUrl: 'https://admin.sagana.ph/login',
+      });
+
+      expect(rendered.attachments).toEqual([]);
+      expect(rendered.html).not.toContain('cid:');
+      expect(rendered.html).toContain('>Sagana<');
+    });
+  });
 });

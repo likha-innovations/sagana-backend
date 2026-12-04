@@ -18,9 +18,13 @@ function loadAssetBase64(filename: string): string | null {
   const fullPath = resolve(ASSETS_DIR, filename);
   if (!existsSync(fullPath)) return null;
 
-  const base64 = readFileSync(fullPath).toString('base64');
-  ASSET_CACHE.set(filename, base64);
-  return base64;
+  try {
+    const base64 = readFileSync(fullPath).toString('base64');
+    ASSET_CACHE.set(filename, base64);
+    return base64;
+  } catch {
+    return null;
+  }
 }
 
 export function buildInlineAssetAttachment(

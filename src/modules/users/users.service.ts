@@ -489,15 +489,16 @@ export class UsersService {
     const loginUrl = process.env.ADMIN_WEB_URL || 'http://localhost:3001';
     const from =
       process.env.EMAIL_FROM || 'Sagana <noreply@sagana.likhainnovations.tech>';
-    const rendered = buildAdminInviteEmail({
-      email: to,
-      temporaryPassword,
-      barangayName,
-      loginUrl,
-      firstName,
-    });
 
     try {
+      const rendered = buildAdminInviteEmail({
+        email: to,
+        temporaryPassword,
+        barangayName,
+        loginUrl,
+        firstName,
+      });
+
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
