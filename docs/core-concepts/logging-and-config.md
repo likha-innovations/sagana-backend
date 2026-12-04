@@ -32,6 +32,13 @@ const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   CLERK_SECRET_KEY: z.string().startsWith('sk_'),
   CLERK_PUBLISHABLE_KEY: z.string().startsWith('pk_'),
+  CLERK_WEBHOOK_SIGNING_SECRET: z
+    .string()
+    .optional()
+    .transform((val) => (val?.trim() ? val.trim() : undefined))
+    .refine((val) => !val || val.startsWith('whsec_'), {
+      message: 'CLERK_WEBHOOK_SIGNING_SECRET must start with whsec_',
+    }),
   PORT: z.coerce.number().default(3000),
   NODE_ENV: z
     .enum(['development', 'test', 'staging', 'production'])
@@ -63,3 +70,7 @@ const envSchema = z.object({
 ```
 
 If a required variable is missing or invalid, the server exits immediately at startup with a formatted error.
+
+::: tip Quoting in `.env` files vs Render
+`dotenv` strips surrounding `"` / `'` in local `.env*` files (keep quotes only if a value contains `#`), whereas hosting dashboards like **Render → Environment** store quotes literally—always paste values like `whsec_...` **without quotes** in Render.
+:::

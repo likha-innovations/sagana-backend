@@ -1,0 +1,19 @@
+meta {
+  name: Delete Admin
+  type: http
+  seq: 3
+}
+
+delete {
+  url: {{baseUrl}}/superadmin/admins/:id
+  body: none
+  auth: bearer
+}
+
+params:path {
+  id: user_123
+}
+
+auth:bearer {
+  token: {{token}}
+}

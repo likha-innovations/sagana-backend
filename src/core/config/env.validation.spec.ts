@@ -22,4 +22,38 @@ describe('env.validation', () => {
     expect(parsed.NODE_ENV).toBe('production');
     expect(parsed.ENABLE_DEV_AUTH_BYPASS).toBe(true);
   });
+
+  it('accepts valid CLERK_WEBHOOK_SIGNING_SECRET and treats empty string as undefined', () => {
+    const withSecret = validate({
+      ...baseConfig,
+      CLERK_WEBHOOK_SIGNING_SECRET: 'whsec_test_123',
+    });
+    expect(withSecret.CLERK_WEBHOOK_SIGNING_SECRET).toBe('whsec_test_123');
+
+    const withEmpty = validate({
+      ...baseConfig,
+      CLERK_WEBHOOK_SIGNING_SECRET: '   ',
+    });
+    expect(withEmpty.CLERK_WEBHOOK_SIGNING_SECRET).toBeUndefined();
+  });
+
+  it('exits when CLERK_WEBHOOK_SIGNING_SECRET has an invalid prefix', () => {
+    const exitSpy = jest.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('process.exit');
+    });
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      expect(() =>
+        validate({
+          ...baseConfig,
+          CLERK_WEBHOOK_SIGNING_SECRET: 'invalid_secret',
+        }),
+      ).toThrow('process.exit');
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    } finally {
+      exitSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
 });

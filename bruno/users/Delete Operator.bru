@@ -1,0 +1,19 @@
+meta {
+  name: Delete Operator
+  type: http
+  seq: 6
+}
+
+delete {
+  url: {{baseUrl}}/operators/:id
+  body: none
+  auth: bearer
+}
+
+params:path {
+  id: user_123
+}
+
+auth:bearer {
+  token: {{token}}
+}

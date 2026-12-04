@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiBody,
   ApiOperation,
+  ApiParam,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -89,5 +90,44 @@ export class UsersSuperAdminController {
   )
   listAdmins() {
     return this.usersService.listAdmins();
+  }
+
+  @Delete(':id')
+  @ApiOperation({
+    summary: '[Superadmin] Delete a barangay admin',
+    description:
+      'Hard-deletes a barangay admin from Clerk and PostgreSQL. If no other admin remains in the same barangay, cascade-deletes that barangay’s operators from Clerk and PostgreSQL as well.',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'Admin Clerk User ID',
+    example: 'user_123',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Admin deleted.',
+    content: {
+      'application/json': {
+        example: successExample({
+          id: 'user_123',
+          deleted: true,
+          deletedOperatorIds: [],
+        }),
+      },
+    },
+  })
+  @ApiErrorExample(
+    401,
+    'Authentication required.',
+    'Authentication token missing',
+  )
+  @ApiErrorExample(
+    403,
+    'Superadmin access required.',
+    'Superadmin access required',
+  )
+  @ApiErrorExample(404, 'Admin not found.', 'Admin not found')
+  deleteAdmin(@Param('id') id: string) {
+    return this.usersService.deleteAdmin(id);
   }
 }

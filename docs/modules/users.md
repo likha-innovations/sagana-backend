@@ -8,14 +8,16 @@ The **Users Module** manages user identity data within the local PostgreSQL data
 
 | Method | Endpoint | Protected | Description |
 | :--- | :--- | :--- | :--- |
-| **`GET`** | `/me` | 🔒 Shared | Retrieves the database profile for the currently logged-in user (JIT-syncs from Clerk if missing). |
-| **`PATCH`** | `/me` | 🔒 Shared | Updates `firstName`, `lastName`, `birthday` in Postgres and syncs `firstName`/`lastName` to Clerk. |
-| **`POST`** | `/me/barangay-code` | 🔒 Operator | Validates a barangay code and assigns the barangay to an unassigned operator (`@OperatorOnly()`). |
-| **`GET`** | `/operators` | 🔒 Admin | Retrieves operator accounts in the admin's barangay (or `?barangayId=` for `superadmin`). |
-| **`PATCH`** | `/operators/:id/status` | 🔒 Admin | Updates an operator's status (`active` or `suspended`) within scope. |
-| **`POST`** | `/admin/change-password` | 🔒 Admin | Verifies `currentPassword` in Clerk, sets `newPassword`, and flips `pending` admin status to `active`. |
-| **`POST`** | `/superadmin/admins` | 🔒 Superadmin | Provisions a `pending` barangay admin in Clerk & Postgres and emails a branded invite. |
-| **`GET`** | `/superadmin/admins` | 🔒 Superadmin | Lists all barangay admin accounts across all barangays, newest first. |
+| **`GET`** | `/me` | 🔒 Shared | Retrieves the database profile for the currently logged-in user. |
+| **`PATCH`** | `/me` | 🔒 Shared | Partially updates profile fields (`firstName`, `lastName`, `birthday`). |
+| **`POST`** | `/me/barangay-code` | 🔒 Operator | Validates a barangay code and assigns the barangay to an unassigned account. |
+| **`GET`** | `/operators` | 🔒 Admin | Retrieves operator accounts in the admin's barangay (or all/filtered for superadmin). |
+| **`PATCH`** | `/operators/:id/status` | 🔒 Admin | Updates an operator's status (`active` or `suspended`) in the admin's barangay. |
+| **`DELETE`** | `/operators/:id` | 🔒 Admin | Hard-deletes an operator in the admin's barangay from Clerk and PostgreSQL. |
+| **`POST`** | `/admin/change-password` | 🔒 Admin | Verifies current password in Clerk, updates password, and activates `pending` admins. |
+| **`POST`** | `/superadmin/admins` | 🔒 Superadmin | Creates a Clerk barangay admin (`status: pending`), syncs to PostgreSQL, and emails invite. |
+| **`GET`** | `/superadmin/admins` | 🔒 Superadmin | Lists all barangay admin accounts across all barangays. |
+| **`DELETE`** | `/superadmin/admins/:id` | 🔒 Superadmin | Hard-deletes a barangay admin from Clerk and PostgreSQL. |
 
 
 ::: info 🛡️ Protected Routes Information
@@ -160,36 +162,79 @@ Validates an active barangay join code and associates the barangay with the auth
 
 ---
 
-### 5. Superadmin Admin Provisioning & Activation Flow
+### 5. `PATCH /operators/:id/status`
+Updates the operational status (`active` or `suspended`) of an operator within the admin's assigned barangay (or any barangay for superadmins).
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor SA as Superadmin
-    participant API as UsersService
-    participant Clerk as Clerk Backend API
-    participant DB as PostgreSQL
-    participant Resend as Resend API
-    actor Admin as Barangay Admin
+* **Headers:** `Authorization: Bearer <clerk_session_token>`
+* **Request Body:** `{ "status": "suspended" }` (`"active"` | `"suspended"`)
+* **Success Response (`200 OK`):** Returns the updated operator profile inside the standard success envelope.
+* **Error Responses:** `400` (invalid status), `401`, `403`, `404` (operator not found in your barangay).
 
-    SA->>API: POST /superadmin/admins { email, barangayId, password?, firstName?, lastName? }
-    API->>DB: Verify barangay exists
-    API->>Clerk: users.createUser(publicMetadata: { role: 'admin', barangayId, status: 'pending' })
-    API->>DB: user.upsert(role: 'admin', status: 'pending')
-    Note over API,Clerk: On DB failure, rolls back Clerk user via clerk.users.deleteUser()
-    API->>Resend: Send branded HTML invite (inline CID logos + temporaryPassword + ADMIN_WEB_URL)
-    API-->>SA: 201 { user, temporaryPassword, emailSent }
+---
 
-    Admin->>API: Any @AdminOnly() route while status === 'pending'
-    API-->>Admin: 403 Forbidden ("Password change required")
+### 6. `DELETE /operators/:id`
+Hard-deletes an operator from both **Clerk** and **PostgreSQL**. Barangay admins can only delete operators in their assigned barangay; superadmins can delete operators across any barangay.
 
-    Admin->>API: POST /admin/change-password { currentPassword, newPassword }
-    API->>Clerk: verifyPassword + updateUser(password, publicMetadata.status: 'active')
-    API->>DB: user.update({ status: 'active' })
-    API-->>Admin: 201 Active Admin Profile
-```
+* **Headers:** `Authorization: Bearer <clerk_session_token>`
+* **Behavior:**
+  * Verifies the target user has `role === 'operator'` and belongs to the caller's barangay scope.
+  * Deletes the user in Clerk (tolerating Clerk `404` / `resource_not_found` if already deleted in Clerk, and skipping Clerk for `dev_*` local bypass IDs).
+  * Hard-deletes the row in PostgreSQL.
+* **Success Response (`200 OK`):**
+  ```json
+  {
+    "success": true,
+    "data": {
+      "id": "user_123",
+      "deleted": true
+    },
+    "timestamp": "2026-12-04T04:00:00.000Z"
+  }
+  ```
+* **Error Responses:** `401` (missing/invalid token), `403` (admin access and barangay assignment required), `404` (operator not found in your barangay).
+* **Bruno:** `bruno/users/Delete Operator.bru`
 
-- **`POST /superadmin/admins`** (`@SuperAdminOnly()`): Creates a Clerk user with `publicMetadata: { role: 'admin', barangayId, status: 'pending' }`, upserts Postgres (rolling back the Clerk user if the DB write fails), and sends a branded invite email via Resend ([`admin-invite.template.ts`](../../src/core/email/admin-invite.template.ts)). Returns `{ user, temporaryPassword, emailSent }`.
-- **`GET /superadmin/admins`** (`@SuperAdminOnly()`): Lists all `role === 'admin'` users across all barangays, newest first.
-- **`POST /admin/change-password`** (authenticated `admin`; intentionally omits `@AdminOnly()` so `pending` admins can reach it): Verifies `currentPassword` in Clerk, sets `newPassword`, flips `publicMetadata.status` and Postgres `status` to `'active'`, and includes a recovery path if Clerk already activated on a prior attempt while Postgres remained `'pending'`.
+---
+
+### 7. `POST /admin/change-password`
+Verifies `currentPassword` in Clerk, sets `newPassword`, updates `publicMetadata.status` to `active` if the admin was `pending`, and flips the local PostgreSQL `status` to `active`.
+
+* **Headers:** `Authorization: Bearer <clerk_session_token>`
+* **Request Body:** `{ "currentPassword": "...", "newPassword": "..." }`
+* **Success Response (`201 Created`):** Returns the updated admin profile inside the standard success envelope.
+
+---
+
+### 8. `POST /superadmin/admins` & `GET /superadmin/admins`
+* **`POST /superadmin/admins`**: Creates a Clerk user with `publicMetadata: { role: 'admin', barangayId, status: 'pending' }` and a temporary password, upserts the row in PostgreSQL (rolling back Clerk on DB failure), and emails the invite via Resend when `RESEND_API_KEY` is configured.
+* **`GET /superadmin/admins`**: Returns all `role: 'admin'` accounts across all barangays, newest first.
+
+::: info 🔄 Coexistence with Clerk Webhooks
+`POST /superadmin/admins` and `POST /admin/change-password` trigger `user.created` / `user.updated` webhooks from Clerk. [`WebhooksService`](../../src/modules/webhooks/webhooks.service.ts) uses `prisma.user.upsert`, making these echo deliveries idempotent. See [Clerk Webhooks](/modules/webhooks).
+:::
+
+---
+
+### 9. `DELETE /superadmin/admins/:id`
+Hard-deletes a barangay admin from both **Clerk** and **PostgreSQL** (`@SuperAdminOnly()`).
+
+* **Headers:** `Authorization: Bearer <clerk_session_token>`
+* **Behavior:**
+  * Verifies the target user exists in PostgreSQL with `role === 'admin'`.
+  * Checks PostgreSQL for any remaining admins in `admin.barangayId`. If none remain (`count === 0`), cascade-deletes all operators in that barangay from both **Clerk** and **PostgreSQL** (tolerating Clerk `404` / `resource_not_found`, and skipping Clerk for `dev_*` local bypass IDs).
+  * Deletes the admin in Clerk and hard-deletes the admin row in PostgreSQL.
+* **Success Response (`200 OK`):**
+  ```json
+  {
+    "success": true,
+    "data": {
+      "id": "user_123",
+      "deleted": true,
+      "deletedOperatorIds": ["user_op_1", "user_op_2"]
+    },
+    "timestamp": "2026-12-04T04:00:00.000Z"
+  }
+  ```
+* **Error Responses:** `401` (missing/invalid token), `403` (superadmin access required), `404` (admin not found).
+* **Bruno:** `bruno/superadmin/Delete Admin.bru`
 

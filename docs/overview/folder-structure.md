@@ -124,10 +124,15 @@ src/modules/
 │   │   ├── create-admin.dto.ts     # Zod schema for superadmin admin provisioning
 │   │   ├── update-operator-status.dto.ts
 │   │   └── update-profile.dto.ts   # Zod schema & DTO for profile updates
-│   ├── users-operator.controller.ts   # Handlers for /me (GET, PATCH, POST barangay-code)
-│   ├── users-admin.controller.ts      # Admin operator management & /admin/change-password
-│   ├── users-superadmin.controller.ts # Superadmin /superadmin/admins endpoints
-│   ├── users.service.ts               # User queries, Clerk sync, provisioning & Resend invite
+│   ├── users-operator.controller.ts   # Handlers for /me (GET, PATCH, POST)
+│   ├── users-admin.controller.ts      # Admin operator management & delete handlers
+│   ├── users-superadmin.controller.ts # Superadmin admin CRUD & delete handlers
+│   ├── users.service.ts               # User queries, Clerk sync & deletions
 │   ├── users.module.ts                # Module definition
 │   └── *.spec.ts                      # Unit tests
+├── webhooks/
+│   ├── webhooks.controller.ts      # Public POST /webhooks/clerk endpoint
+│   ├── webhooks.service.ts         # Svix signature verification & admin sync/delete
+│   ├── webhooks.module.ts          # Module definition
+│   └── webhooks.service.spec.ts    # Unit tests
 ```

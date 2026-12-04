@@ -56,6 +56,7 @@ export default withMermaid(
           collapsed: false,
           items: [
             { text: 'Users & Profile Management', link: '/modules/users' },
+            { text: 'Clerk Webhooks (Admin Sync)', link: '/modules/webhooks' },
             { text: 'Machines & Hardware Management', link: '/modules/machines' },
             { text: 'Batches & Sensor History', link: '/modules/batches' },
             { text: 'Feedstocks Module', link: '/modules/feedstocks' },
