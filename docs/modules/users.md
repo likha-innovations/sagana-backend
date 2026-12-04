@@ -8,10 +8,14 @@ The **Users Module** manages user identity data within the local PostgreSQL data
 
 | Method | Endpoint | Protected | Description |
 | :--- | :--- | :--- | :--- |
-| **`GET`** | `/me` | 🔒 Yes | Retrieves the database profile for the currently logged-in user. |
-| **`PATCH`** | `/me` | 🔒 Yes | Partially updates profile fields (`firstName`, `lastName`, `birthday`, `barangayId`). |
-| **`POST`** | `/me/barangay-code` | 🔒 Yes | Validates a barangay code and assigns the barangay to an unassigned account. |
-| **`GET`** | `/operators` | 🔒 Admin | Retrieves operator accounts in the admin's barangay. |
+| **`GET`** | `/me` | 🔒 Shared | Retrieves the database profile for the currently logged-in user (JIT-syncs from Clerk if missing). |
+| **`PATCH`** | `/me` | 🔒 Shared | Updates `firstName`, `lastName`, `birthday` in Postgres and syncs `firstName`/`lastName` to Clerk. |
+| **`POST`** | `/me/barangay-code` | 🔒 Operator | Validates a barangay code and assigns the barangay to an unassigned operator (`@OperatorOnly()`). |
+| **`GET`** | `/operators` | 🔒 Admin | Retrieves operator accounts in the admin's barangay (or `?barangayId=` for `superadmin`). |
+| **`PATCH`** | `/operators/:id/status` | 🔒 Admin | Updates an operator's status (`active` or `suspended`) within scope. |
+| **`POST`** | `/admin/change-password` | 🔒 Admin | Verifies `currentPassword` in Clerk, sets `newPassword`, and flips `pending` admin status to `active`. |
+| **`POST`** | `/superadmin/admins` | 🔒 Superadmin | Provisions a `pending` barangay admin in Clerk & Postgres and emails a branded invite. |
+| **`GET`** | `/superadmin/admins` | 🔒 Superadmin | Lists all barangay admin accounts across all barangays, newest first. |
 
 
 ::: info 🛡️ Protected Routes Information
@@ -68,7 +72,7 @@ The migration marks existing users as `verified`; newly created users default to
 ---
 
 ### 2. `PATCH /me`
-Updates user profile fields with Zod validation. Supply at least one field; `firstName` and `lastName` are persisted separately and returned alongside a merged `fullName`.
+Updates user profile fields with Zod validation. Supply at least one field; `firstName` and `lastName` are persisted separately in Postgres, synced to Clerk (`clerk.users.updateUser`), and returned alongside a computed `fullName`.
 
 * **Headers:** `Authorization: Bearer <clerk_session_token>`
 * **Request Body Schema (`UpdateProfileDto`):**
@@ -124,8 +128,8 @@ Validates an active barangay join code and associates the barangay with the auth
 
 ---
 
-### 4. `GET /operators`
-Retrieves operator accounts in the authenticated admin's assigned barangay. An admin role and barangay assignment are required.
+### 4. `GET /operators` & `PATCH /operators/:id/status`
+`GET /operators` retrieves operator accounts in the authenticated admin's assigned barangay (or accepts an optional `?barangayId=` filter for `superadmin`). `PATCH /operators/:id/status` toggles an operator's status between `active` and `suspended`.
 
 * **Headers:** `Authorization: Bearer <clerk_session_token>`
 * **Success Response (200 OK):**
@@ -153,4 +157,39 @@ Retrieves operator accounts in the authenticated admin's assigned barangay. An a
     "timestamp": "2026-10-25T14:40:00.000Z"
   }
   ```
+
+---
+
+### 5. Superadmin Admin Provisioning & Activation Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor SA as Superadmin
+    participant API as UsersService
+    participant Clerk as Clerk Backend API
+    participant DB as PostgreSQL
+    participant Resend as Resend API
+    actor Admin as Barangay Admin
+
+    SA->>API: POST /superadmin/admins { email, barangayId, password?, firstName?, lastName? }
+    API->>DB: Verify barangay exists
+    API->>Clerk: users.createUser(publicMetadata: { role: 'admin', barangayId, status: 'pending' })
+    API->>DB: user.upsert(role: 'admin', status: 'pending')
+    Note over API,Clerk: On DB failure, rolls back Clerk user via clerk.users.deleteUser()
+    API->>Resend: Send branded HTML invite (inline CID logos + temporaryPassword + ADMIN_WEB_URL)
+    API-->>SA: 201 { user, temporaryPassword, emailSent }
+
+    Admin->>API: Any @AdminOnly() route while status === 'pending'
+    API-->>Admin: 403 Forbidden ("Password change required")
+
+    Admin->>API: POST /admin/change-password { currentPassword, newPassword }
+    API->>Clerk: verifyPassword + updateUser(password, publicMetadata.status: 'active')
+    API->>DB: user.update({ status: 'active' })
+    API-->>Admin: 201 Active Admin Profile
+```
+
+- **`POST /superadmin/admins`** (`@SuperAdminOnly()`): Creates a Clerk user with `publicMetadata: { role: 'admin', barangayId, status: 'pending' }`, upserts Postgres (rolling back the Clerk user if the DB write fails), and sends a branded invite email via Resend ([`admin-invite.template.ts`](../../src/core/email/admin-invite.template.ts)). Returns `{ user, temporaryPassword, emailSent }`.
+- **`GET /superadmin/admins`** (`@SuperAdminOnly()`): Lists all `role === 'admin'` users across all barangays, newest first.
+- **`POST /admin/change-password`** (authenticated `admin`; intentionally omits `@AdminOnly()` so `pending` admins can reach it): Verifies `currentPassword` in Clerk, sets `newPassword`, flips `publicMetadata.status` and Postgres `status` to `'active'`, and includes a recovery path if Clerk already activated on a prior attempt while Postgres remained `'pending'`.
 

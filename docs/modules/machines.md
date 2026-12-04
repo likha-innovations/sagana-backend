@@ -6,7 +6,7 @@ The Machines module manages AIVSP composting units, device registration, Wi-Fi c
 
 ## Endpoints Overview
 
-All machine endpoints require authentication and are scoped to the operator's assigned barangay.
+All machine endpoints require authentication and are scoped to the user's assigned barangay (`superadmin` may pass optional `?barangayId=` on `GET /machines`).
 
 Machine request and response properties use camelCase.
 

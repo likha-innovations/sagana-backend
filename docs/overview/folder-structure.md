@@ -8,6 +8,7 @@ The `sagana-backend` project adheres to a clean, modular folder hierarchy design
 
 ```
 sagana-backend/
+├── assets/                     # Brand PNG assets embedded as inline CIDs in emails
 ├── bruno/                      # Git-tracked API test requests (Bruno collection)
 ├── docs/                       # VitePress documentation hub (this site)
 │   └── .vitepress/             # VitePress configuration & theme settings
@@ -41,16 +42,25 @@ Shared infrastructure utilities that do not belong to any specific business doma
 * **`decorators/`**:
   * `public.decorator.ts`: `@Public()` metadata decorator to whitelist endpoints from the global auth guard.
   * `current-user.decorator.ts`: `@CurrentUser()` and `@CurrentUserId()` param decorators injecting hydrated user context (`RequestUser`) or specific user ID string.
-  * `admin-only.decorator.ts`: `@AdminOnly()` metadata and guard binding for admin-restricted endpoints.
+  * `operator-only.decorator.ts`: `@OperatorOnly()` guard binding for operator-only routes.
+  * `admin-only.decorator.ts`: `@AdminOnly()` guard binding for admin and superadmin routes.
+  * `superadmin-only.decorator.ts`: `@SuperAdminOnly()` guard binding for superadmin-only routes.
+* **`email/`**:
+  * `admin-invite.template.ts`: Branded HTML + plain-text admin invite email builder with HTML escaping.
+  * `email-assets.ts`: Cached base64 loader for inline CID PNG attachments from `assets/`.
 * **`exceptions/global-exception.filter.ts`**: Catches all unhandled exceptions, maps Prisma error codes (like unique constraint conflicts), and returns standardized JSON errors.
 * **`guards/`**:
-  * `clerk-auth.guard.ts`: Global JWT verification guard using `@clerk/backend` with automatic single-query user context hydration.
-  * `admin.guard.ts`: Fast in-memory role-based guard verifying admin role without database overhead.
+  * `clerk-auth.guard.ts`: Global JWT verification guard using `@clerk/backend` with single-query user context hydration, JIT Clerk sync, and `dev_*` bypass in local development.
+  * `operator.guard.ts`: In-memory guard verifying `role === 'operator'`.
+  * `admin.guard.ts`: In-memory guard allowing `admin` and `superadmin`, and blocking `pending` admins with `403 Password change required`.
+  * `superadmin.guard.ts`: In-memory guard verifying `role === 'superadmin'`.
 * **`interceptors/transform-response.interceptor.ts`**: Standardizes all successful responses into `{ success: true, data: T, timestamp }`.
 * **`logger/logger.service.ts`**: Custom console and asynchronous file logging with `Asia/Manila` timezones.
 * **`swagger/examples.ts`**: Standardized Swagger schemas, DTOs, and error response examples.
 * **`types/auth.types.ts`**: `RequestUser` interface (`id`, `role`, `barangayId`, `status`) and Express `Request` type augmentation.
-* **`utils/ids.ts`**: Generates prefixed IDs (`M` + 6 chars for machines, `CBYYMM` + 6 chars for batches) with unique-constraint retry.
+* **`utils/`**:
+  * `barangay-scope.ts`: `resolveBarangayScope()` and `resolveUserBarangayScope()` multi-tenant scoping helpers.
+  * `ids.ts`: Generates prefixed IDs (`M` + 6 chars for machines, `CBYYMM` + 6 chars for batches) with unique-constraint retry.
 
 ---
 
@@ -92,6 +102,14 @@ src/modules/
 │   ├── machines.service.ts         # Scoped machine logic, MQTT downlink & events
 │   ├── machines.module.ts          # Module definition
 │   └── *.spec.ts                   # Unit tests
+├── notifications/
+│   ├── dto/
+│   │   ├── create-notification.dto.ts
+│   │   └── notification-query.dto.ts
+│   ├── notifications.controller.ts # Barangay-scoped notification endpoints
+│   ├── notifications.service.ts    # Notification queries, read state & Socket.IO dispatch
+│   ├── notifications.module.ts     # Module definition
+│   └── *.spec.ts                   # Unit tests
 ├── telemetry/
 │   ├── dto/
 │   │   └── publish-command.dto.ts  # Zod schema for actuator/device commands
@@ -102,10 +120,14 @@ src/modules/
 │   └── *.spec.ts                   # Telemetry unit tests
 ├── users/
 │   ├── dto/
+│   │   ├── change-password.dto.ts  # Zod schema for admin password activation
+│   │   ├── create-admin.dto.ts     # Zod schema for superadmin admin provisioning
+│   │   ├── update-operator-status.dto.ts
 │   │   └── update-profile.dto.ts   # Zod schema & DTO for profile updates
-│   ├── users-operator.controller.ts # Handlers for /me (GET, PATCH)
-│   ├── users-admin.controller.ts   # Admin operator management handlers
-│   ├── users.service.ts            # User queries and updates via Prisma
-│   ├── users.module.ts             # Module definition
-│   └── *.spec.ts                   # Unit tests
+│   ├── users-operator.controller.ts   # Handlers for /me (GET, PATCH, POST barangay-code)
+│   ├── users-admin.controller.ts      # Admin operator management & /admin/change-password
+│   ├── users-superadmin.controller.ts # Superadmin /superadmin/admins endpoints
+│   ├── users.service.ts               # User queries, Clerk sync, provisioning & Resend invite
+│   ├── users.module.ts                # Module definition
+│   └── *.spec.ts                      # Unit tests
 ```
