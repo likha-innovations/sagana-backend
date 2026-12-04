@@ -12,6 +12,7 @@ import { randomBytes } from 'node:crypto';
 import { normalizeBarangayCode } from '../barangays/barangay-code';
 import type { RequestUser } from '../../core/types/auth.types';
 import { resolveUserBarangayScope } from '../../core/utils/barangay-scope';
+import { buildAdminInviteEmail } from '../../core/email';
 
 const barangayProfile = {
   select: { id: true, name: true, status: true, createdAt: true },
@@ -409,6 +410,7 @@ export class UsersService {
       input.email,
       temporaryPassword,
       barangay.name,
+      input.firstName,
     );
 
     return { user: presentUser(user), temporaryPassword, emailSent };
@@ -613,6 +615,7 @@ export class UsersService {
     to: string,
     temporaryPassword: string,
     barangayName: string,
+    firstName?: string,
   ): Promise<boolean> {
     const apiKey = process.env.RESEND_API_KEY;
     if (!apiKey) {
@@ -628,6 +631,14 @@ export class UsersService {
       process.env.EMAIL_FROM || 'Sagana <noreply@sagana.likhainnovations.tech>';
 
     try {
+      const rendered = buildAdminInviteEmail({
+        email: to,
+        temporaryPassword,
+        barangayName,
+        loginUrl,
+        firstName,
+      });
+
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
@@ -637,13 +648,18 @@ export class UsersService {
         body: JSON.stringify({
           from,
           to: [to],
-          subject: `Your Sagana Admin Account (${barangayName})`,
-          html: `<p>Your Sagana admin account for <strong>${barangayName}</strong> has been created.</p><p><strong>Temporary password:</strong> <code>${temporaryPassword}</code></p><p><a href="${loginUrl}">Sign in here</a> — you will be asked to change your password on first login.</p>`,
+          subject: rendered.subject,
+          html: rendered.html,
+          text: rendered.text,
+          ...(rendered.attachments.length > 0
+            ? { attachments: rendered.attachments }
+            : {}),
         }),
       });
       if (!res.ok) {
+        const errorBody = await res.text().catch(() => '');
         this.logger.warn(
-          `Failed to send admin invite email (${res.status})`,
+          `Failed to send admin invite email (${res.status}): ${errorBody}`,
           UsersService.name,
         );
         return false;

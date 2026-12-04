@@ -3,11 +3,13 @@ import { UsersService } from './users.service';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
 import { createClerkClient } from '@clerk/backend';
+import * as emailModule from '../../core/email/admin-invite.template';
 
 jest.mock('@clerk/backend', () => ({ createClerkClient: jest.fn() }));
 
 describe('UsersService', () => {
   let service: UsersService;
+  let loggerService: { log: jest.Mock; warn: jest.Mock; error: jest.Mock };
   let prismaService: {
     user: {
       findMany: jest.Mock;
@@ -39,6 +41,7 @@ describe('UsersService', () => {
       },
     };
 
+    loggerService = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UsersService,
@@ -48,7 +51,7 @@ describe('UsersService', () => {
         },
         {
           provide: LoggerService,
-          useValue: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
+          useValue: loggerService,
         },
       ],
     }).compile();
@@ -394,6 +397,56 @@ describe('UsersService', () => {
       expect(res.temporaryPassword).toBeTruthy();
       expect(res.emailSent).toBe(false);
       expect(res.user.status).toBe('pending');
+    });
+
+    it('createAdmin returns emailSent=false and logs warning if email rendering throws', async () => {
+      const prevResendKey = process.env.RESEND_API_KEY;
+      process.env.RESEND_API_KEY = 're_test_dummy';
+
+      prismaService.barangay.findUnique.mockResolvedValue({
+        id: 'b1',
+        name: 'Barangay 1',
+      });
+      const createUser = jest.fn().mockResolvedValue({ id: 'clerk_admin_2' });
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { createUser },
+      } as never);
+      prismaService.user.upsert.mockResolvedValue({
+        id: 'clerk_admin_2',
+        email: 'render-fail@example.com',
+        role: 'admin',
+        barangayId: 'b1',
+        status: 'pending',
+        firstName: 'Ada',
+        lastName: 'Admin',
+      });
+
+      const renderSpy = jest
+        .spyOn(emailModule, 'buildAdminInviteEmail')
+        .mockImplementation(() => {
+          throw new Error('render failed');
+        });
+
+      try {
+        const res = await service.createAdmin({
+          email: 'render-fail@example.com',
+          barangayId: 'b1',
+          firstName: 'Ada',
+          lastName: 'Admin',
+        });
+
+        expect(res.user.id).toBe('clerk_admin_2');
+        expect(res.temporaryPassword).toBeTruthy();
+        expect(res.emailSent).toBe(false);
+        expect(loggerService.warn).toHaveBeenCalledWith(
+          expect.stringContaining('Failed to send admin invite email'),
+          UsersService.name,
+        );
+      } finally {
+        renderSpy.mockRestore();
+        if (prevResendKey === undefined) delete process.env.RESEND_API_KEY;
+        else process.env.RESEND_API_KEY = prevResendKey;
+      }
     });
 
     it('changeAdminPassword verifies currentPassword, updates Clerk, and activates admin', async () => {
