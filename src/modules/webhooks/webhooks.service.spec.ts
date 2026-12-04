@@ -19,6 +19,7 @@ describe('WebhooksService', () => {
   let prismaService: {
     user: {
       upsert: jest.Mock;
+      updateMany: jest.Mock;
       deleteMany: jest.Mock;
     };
     barangay: {
@@ -36,6 +37,7 @@ describe('WebhooksService', () => {
     prismaService = {
       user: {
         upsert: jest.fn(),
+        updateMany: jest.fn(),
         deleteMany: jest.fn(),
       },
       barangay: {
@@ -151,6 +153,7 @@ describe('WebhooksService', () => {
       },
     });
 
+    prismaService.user.updateMany.mockResolvedValue({ count: 1 });
     jest.mocked(verifyWebhook).mockResolvedValue({
       type: 'user.updated',
       data: {
@@ -174,11 +177,53 @@ describe('WebhooksService', () => {
       { 'svix-id': 'msg_2' },
     );
 
+    expect(prismaService.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 'user_admin_1' },
+      data: {
+        firstName: 'Ana',
+        lastName: 'Santos',
+        email: 'ana@barangay.gov.ph',
+        role: 'admin',
+        barangayId: 'brgy_176',
+        status: 'active',
+      },
+    });
     expect(updatedResult).toEqual({
       received: true,
       action: 'synced',
       userId: 'user_admin_1',
     });
+  });
+
+  it('ignores stale user.updated events for deleted or missing admins', async () => {
+    prismaService.user.updateMany.mockResolvedValue({ count: 0 });
+    jest.mocked(verifyWebhook).mockResolvedValue({
+      type: 'user.updated',
+      data: {
+        id: 'user_deleted_admin',
+        first_name: 'Deleted',
+        last_name: 'Admin',
+        primary_email_address_id: 'email_1',
+        email_addresses: [
+          { id: 'email_1', email_address: 'deleted@barangay.gov.ph' },
+        ],
+        public_metadata: {
+          role: 'admin',
+        },
+      },
+    } as never);
+
+    const result = await service.handleClerkWebhook(
+      Buffer.from('{"type":"user.updated"}'),
+      { 'svix-id': 'msg_stale' },
+    );
+
+    expect(result).toEqual({
+      received: true,
+      action: 'ignored',
+      userId: 'user_deleted_admin',
+    });
+    expect(prismaService.user.upsert).not.toHaveBeenCalled();
   });
 
   it('ignores non-admin users on user.created and user.updated', async () => {

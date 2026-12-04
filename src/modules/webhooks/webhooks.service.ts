@@ -108,26 +108,39 @@ export class WebhooksService {
           ? publicMetadata.status.trim()
           : undefined;
 
-      await this.prisma.user.upsert({
-        where: { id: evt.data.id },
-        update: {
-          firstName,
-          lastName,
-          ...(email ? { email } : {}),
-          role: 'admin',
-          ...(barangayId ? { barangayId } : {}),
-          ...(status ? { status } : {}),
-        },
-        create: {
-          id: evt.data.id,
-          firstName,
-          lastName,
-          email,
-          role: 'admin',
-          barangayId,
-          status: status ?? 'active',
-        },
-      });
+      const adminData = {
+        firstName,
+        lastName,
+        ...(email ? { email } : {}),
+        role: 'admin' as const,
+        ...(barangayId ? { barangayId } : {}),
+        ...(status ? { status } : {}),
+      };
+
+      if (evt.type === 'user.updated') {
+        const updated = await this.prisma.user.updateMany({
+          where: { id: evt.data.id },
+          data: adminData,
+        });
+
+        if (updated.count === 0) {
+          return { received: true, action: 'ignored', userId: evt.data.id };
+        }
+      } else {
+        await this.prisma.user.upsert({
+          where: { id: evt.data.id },
+          update: adminData,
+          create: {
+            id: evt.data.id,
+            firstName,
+            lastName,
+            email,
+            role: 'admin',
+            barangayId,
+            status: status ?? 'active',
+          },
+        });
+      }
 
       this.logger.log(
         `Synced admin user ${evt.data.id} via ${evt.type}`,

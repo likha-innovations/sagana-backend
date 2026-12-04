@@ -81,7 +81,7 @@ Possible `action` values: `"synced"`, `"deleted"`, `"ignored"`.
 | Clerk Event | Filter Condition | PostgreSQL Operation | Idempotency / Retry Behavior |
 | :--- | :--- | :--- | :--- |
 | **`user.created`** | `public_metadata.role === 'admin'` | `prisma.user.upsert` (validates `barangayId` against `barangays` table; defaults `status` to `'active'` if omitted) | Safe on Svix retries and when `POST /superadmin/admins` already created the row |
-| **`user.updated`** | `public_metadata.role === 'admin'` | `prisma.user.upsert` (updates `firstName`, `lastName`, `email`, `barangayId`, `status` when present) | Safe on Svix retries and when `POST /admin/change-password` updates `status` |
+| **`user.updated`** | `public_metadata.role === 'admin'` | `prisma.user.updateMany` (updates existing rows only; ignores stale updates for deleted admins so they are never recreated) | Safe on Svix retries and when `POST /admin/change-password` updates `status` |
 | **`user.deleted`** | Admin exists in PostgreSQL (`role === 'admin'`) | Hard-deletes admin in PostgreSQL; if no other admin remains in `admin.barangayId`, cascade-deletes that barangay's operators from Clerk + PostgreSQL | Safe on retries; returns `action: "ignored"` if already deleted or non-admin |
 | **Any other event** | — | None | Returns `200 OK` (`action: "ignored"`) |
 
