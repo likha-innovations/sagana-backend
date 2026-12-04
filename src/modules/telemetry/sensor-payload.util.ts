@@ -47,20 +47,16 @@ export function extractSensorMetrics(
   }
 
   const ds18b20 = asRecord(payload.ds18b20);
-  const bme280 = asRecord(payload.bme280);
-  const ambient = asRecord(payload.ambient);
   const tempObj = asRecord(payload.temperature);
   const moistureObj = asRecord(payload.moisture);
   const scd41 = asRecord(payload.scd41);
 
-  const ambientTemp = ambient?.temperature ?? bme280?.temp;
   const pileTemps = tempObj
     ? [tempObj.left, tempObj.middle, tempObj.right]
     : [ds18b20?.probe1, ds18b20?.probe2, ds18b20?.probe3];
 
   const temperature =
-    asNumber(payload.temperature) ??
-    averageNumbers([...pileTemps, ambientTemp]);
+    asNumber(payload.temperature) ?? averageNumbers(pileTemps);
 
   const moisture =
     asNumber(payload.moisture) ??

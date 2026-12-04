@@ -584,6 +584,10 @@ export class MachinesService {
       (liveStatePayload?.actuators as Record<string, unknown> | null) ??
       (telemetryPayload?.actuators as Record<string, unknown> | null) ??
       null;
+    const doors =
+      (liveStatePayload?.doors as Record<string, unknown> | null) ??
+      (telemetryPayload?.doors as Record<string, unknown> | null) ??
+      null;
 
     const blowerRunning = Boolean(
       actuators?.blower_running ||
@@ -692,6 +696,18 @@ export class MachinesService {
       recordedAt: (latestTelemetry?.recordedAt ?? new Date()).toISOString(),
       serverTime: new Date().toISOString(),
       configuration: machine.configuration ?? {},
+      doors: doors
+        ? {
+            topLidClosed:
+              typeof doors.top_lid_closed === 'boolean'
+                ? doors.top_lid_closed
+                : null,
+            middleDoorClosed:
+              typeof doors.middle_door_closed === 'boolean'
+                ? doors.middle_door_closed
+                : null,
+          }
+        : null,
       automations: [
         {
           kind: 'aeration' as const,
