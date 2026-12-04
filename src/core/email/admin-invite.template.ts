@@ -18,15 +18,9 @@ export interface RenderedEmail {
   attachments: EmailAttachment[];
 }
 
-const BRAND_ASSETS = {
-  combinationMark: {
-    filename: 'sagana_combination_mark.png',
-    contentId: 'sagana-combination-mark',
-  },
-  wordmark: {
-    filename: 'sagana_wordmark.png',
-    contentId: 'sagana-wordmark',
-  },
+const BRAND_ASSET = {
+  filename: 'sagana_email_banner.png',
+  contentId: 'sagana-email-banner',
 } as const;
 
 function escapeHtml(value: string): string {
@@ -49,26 +43,15 @@ export function buildAdminInviteEmail(
     ? `Hi ${escapeHtml(input.firstName.trim())},`
     : 'Hello,';
 
-  const combinationAttachment = buildInlineAssetAttachment(
-    BRAND_ASSETS.combinationMark.filename,
-    BRAND_ASSETS.combinationMark.contentId,
+  const bannerAttachment = buildInlineAssetAttachment(
+    BRAND_ASSET.filename,
+    BRAND_ASSET.contentId,
   );
-  const wordmarkAttachment = buildInlineAssetAttachment(
-    BRAND_ASSETS.wordmark.filename,
-    BRAND_ASSETS.wordmark.contentId,
-  );
+  const attachments = bannerAttachment ? [bannerAttachment] : [];
 
-  const attachments = [combinationAttachment, wordmarkAttachment].filter(
-    (item): item is EmailAttachment => item !== null,
-  );
-
-  const headerLogoHtml = combinationAttachment
-    ? `<img src="cid:${BRAND_ASSETS.combinationMark.contentId}" alt="Sagana" width="144" style="display:block;height:auto;max-width:144px;border:0;outline:none;text-decoration:none;" />`
-    : `<span style="font-size:18px;font-weight:700;color:#566811;">Sagana</span>`;
-
-  const footerWordmarkHtml = wordmarkAttachment
-    ? `<img src="cid:${BRAND_ASSETS.wordmark.contentId}" alt="Sagana" width="76" style="display:block;height:auto;max-width:76px;border:0;outline:none;text-decoration:none;opacity:0.75;" />`
-    : `<span style="font-size:12px;font-weight:600;color:#566811;">Sagana</span>`;
+  const headerBannerHtml = bannerAttachment
+    ? `<img src="cid:${BRAND_ASSET.contentId}" alt="Sagana" width="144" style="display:block;margin:0 auto;height:auto;max-width:144px;border:0;outline:none;text-decoration:none;" />`
+    : `<span style="font-size:20px;line-height:24px;font-weight:700;letter-spacing:0.06em;color:#FAF9EE;">Sagana</span>`;
 
   const subject = `Your Sagana Admin Account (${input.barangayName})`;
 
@@ -80,70 +63,93 @@ export function buildAdminInviteEmail(
   <meta name="color-scheme" content="light" />
   <title>${escapeHtml(subject)}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#F7F6F1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#414141;-webkit-font-smoothing:antialiased;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F7F6F1;">
+<body style="margin:0;padding:0;background-color:#F5F6F2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#4A5240;-webkit-font-smoothing:antialiased;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F5F6F2;">
     <tr>
-      <td align="center" style="padding:32px 16px;">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:520px;background-color:#FFFFFF;border:1px solid #E5E5E1;border-radius:8px;">
+      <td align="center" style="padding:36px 16px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#FFFFFF;border:1px solid #E5E7E0;">
           <tr>
-            <td style="padding:28px 32px 20px 32px;border-bottom:1px solid #E5E5E1;">
-              ${headerLogoHtml}
+            <td align="center" style="background-color:#718619;padding:24px 24px;">
+              ${headerBannerHtml}
             </td>
           </tr>
           <tr>
-            <td style="padding:28px 32px 24px 32px;">
-              <h1 style="margin:0 0 12px 0;font-size:20px;line-height:26px;font-weight:600;color:#171717;">
-                Your Sagana admin account
+            <td align="center" style="padding:36px 40px 24px 40px;">
+              <h1 style="margin:0;font-size:22px;line-height:30px;font-weight:700;color:#2D3420;text-align:center;">
+                Your Sagana admin account is ready
               </h1>
-              <p style="margin:0 0 20px 0;font-size:15px;line-height:22px;color:#414141;">
-                ${greeting} An administrator account for <strong style="color:#171717;font-weight:600;">${safeBarangay}</strong> has been created for you.
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:0 40px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="border-top:1px solid #E5E7E0;font-size:0;line-height:0;">&nbsp;</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 40px 36px 40px;">
+              <p style="margin:0;font-size:15px;line-height:24px;color:#4A5240;">
+                ${greeting} An administrator account for <strong style="color:#2D3420;font-weight:600;">${safeBarangay}</strong> has been created for you on the Sagana Admin Portal.
               </p>
 
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F7F6F1;border:1px solid #E5E5E1;border-radius:6px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:22px 0 24px 0;background-color:#F5F6F2;border:1px solid #E5E7E0;border-radius:4px;">
                 <tr>
-                  <td style="padding:14px 16px;border-bottom:1px solid #E5E5E1;">
-                    <div style="margin:0 0 3px 0;font-size:12px;color:#8E8E87;">Email</div>
-                    <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,'Liberation Mono',monospace;font-size:14px;line-height:20px;color:#171717;word-break:break-all;user-select:all;-webkit-user-select:all;">
+                  <td style="padding:12px 16px;border-bottom:1px solid #E5E7E0;">
+                    <div style="margin:0 0 3px 0;font-size:12px;line-height:16px;color:#596150;">Email</div>
+                    <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,'Liberation Mono',monospace;font-size:14px;line-height:20px;color:#2D3420;word-break:break-all;user-select:all;-webkit-user-select:all;">
                       ${safeEmail}
                     </div>
                   </td>
                 </tr>
                 <tr>
-                  <td style="padding:14px 16px;">
-                    <div style="margin:0 0 3px 0;font-size:12px;color:#8E8E87;">Temporary password</div>
-                    <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,'Liberation Mono',monospace;font-size:15px;line-height:22px;font-weight:600;color:#171717;word-break:break-all;user-select:all;-webkit-user-select:all;">
+                  <td style="padding:12px 16px;">
+                    <div style="margin:0 0 3px 0;font-size:12px;line-height:16px;color:#596150;">Temporary password</div>
+                    <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,'Liberation Mono',monospace;font-size:15px;line-height:22px;font-weight:600;color:#2D3420;word-break:break-all;user-select:all;-webkit-user-select:all;">
                       <code>${safePassword}</code>
                     </div>
                   </td>
                 </tr>
               </table>
 
-              <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:24px 0 20px 0;">
+              <p style="margin:0 0 4px 0;font-size:14px;line-height:22px;font-weight:600;color:#2D3420;">
+                First sign-in required.
+              </p>
+              <p style="margin:0 0 28px 0;font-size:14px;line-height:22px;color:#4A5240;">
+                You will be asked to set a new password as soon as you sign in.
+              </p>
+
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
-                  <td style="background-color:#566811;border-radius:6px;">
-                    <a href="${safeLoginUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:11px 20px;font-size:14px;font-weight:600;color:#FFFFFF;text-decoration:none;">
-                      Sign in to Sagana Admin
-                    </a>
+                  <td align="center">
+                    <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                      <tr>
+                        <td align="center" style="background-color:#566811;border-radius:4px;min-width:180px;">
+                          <a href="${safeLoginUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 32px;font-size:14px;line-height:18px;font-weight:600;color:#FFFFFF;text-decoration:none;">
+                            Sign in to Sagana Admin
+                          </a>
+                        </td>
+                      </tr>
+                    </table>
                   </td>
                 </tr>
               </table>
 
-              <p style="margin:0 0 12px 0;font-size:13px;line-height:20px;color:#414141;">
-                You will be asked to change this password on your first sign-in.
-              </p>
-              <p style="margin:0;font-size:12px;line-height:18px;color:#8E8E87;word-break:break-all;">
-                Direct link: <a href="${safeLoginUrl}" target="_blank" rel="noopener noreferrer" style="color:#566811;text-decoration:underline;">${safeLoginUrl}</a>
+              <p style="margin:18px 0 0 0;font-size:13px;line-height:20px;color:#596150;text-align:center;">
+                Or open <a href="${safeLoginUrl}" target="_blank" rel="noopener noreferrer" style="color:#566811;text-decoration:underline;word-break:break-all;">${safeLoginUrl}</a> in your browser to sign in.
               </p>
             </td>
           </tr>
+        </table>
+
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;">
           <tr>
-            <td style="padding:18px 32px 22px 32px;border-top:1px solid #E5E5E1;">
-              <div style="margin:0 0 6px 0;">
-                ${footerWordmarkHtml}
-              </div>
-              <p style="margin:0;font-size:12px;line-height:18px;color:#8E8E87;">
-                Sagana Admin Portal. If you did not expect this email, you can ignore it.
-              </p>
+            <td align="center" style="padding:20px 16px 8px 16px;font-size:12px;line-height:19px;color:#596150;text-align:center;">
+              <div>Sagana Admin Portal</div>
+              <div>Barangay: ${safeBarangay}</div>
+              <div>If you did not expect this email, you can ignore it.</div>
             </td>
           </tr>
         </table>
@@ -156,13 +162,14 @@ export function buildAdminInviteEmail(
   const text = [
     greeting,
     '',
-    `An administrator account for ${input.barangayName} has been created for you.`,
+    `An administrator account for ${input.barangayName} has been created for you on the Sagana Admin Portal.`,
     '',
     `Email: ${input.email}`,
     `Temporary password: ${input.temporaryPassword}`,
     '',
+    'First sign-in required. You will be asked to set a new password as soon as you sign in.',
+    '',
     `Sign in: ${input.loginUrl}`,
-    'You will be asked to change this password on your first sign-in.',
   ].join('\n');
 
   return { subject, html, text, attachments };

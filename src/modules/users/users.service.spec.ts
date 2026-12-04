@@ -525,7 +525,12 @@ describe('UsersService', () => {
       });
 
       const res = await service.changeAdminPassword(
-        { id: 'clerk_admin_1', role: 'admin', barangayId: 'b1', status: 'pending' },
+        {
+          id: 'clerk_admin_1',
+          role: 'admin',
+          barangayId: 'b1',
+          status: 'pending',
+        },
         'OldTempPass123!',
         'NewStrongPass123!',
       );
@@ -543,7 +548,11 @@ describe('UsersService', () => {
     it('changeAdminPassword leaves non-pending status unchanged', async () => {
       const verifyPassword = jest.fn().mockResolvedValue({ verified: true });
       const getUser = jest.fn().mockResolvedValue({
-        publicMetadata: { role: 'admin', barangayId: 'b1', status: 'suspended' },
+        publicMetadata: {
+          role: 'admin',
+          barangayId: 'b1',
+          status: 'suspended',
+        },
       });
       const updateUser = jest.fn().mockResolvedValue({});
       jest.mocked(createClerkClient).mockReturnValue({
@@ -558,7 +567,12 @@ describe('UsersService', () => {
       });
 
       const res = await service.changeAdminPassword(
-        { id: 'clerk_admin_1', role: 'admin', barangayId: 'b1', status: 'suspended' },
+        {
+          id: 'clerk_admin_1',
+          role: 'admin',
+          barangayId: 'b1',
+          status: 'suspended',
+        },
         'OldPass123!',
         'NewStrongPass123!',
       );

@@ -17,24 +17,17 @@ describe('buildAdminInviteEmail', () => {
     expect(rendered.html).toContain('Temp&lt;Pass&gt;&amp;123!');
     expect(rendered.html).toContain('user-select:all');
     expect(rendered.html).toContain('https://admin.sagana.ph/login');
-    expect(rendered.html).toContain('cid:sagana-combination-mark');
-    expect(rendered.html).toContain('cid:sagana-wordmark');
+    expect(rendered.html).toContain('cid:sagana-email-banner');
 
     expect(rendered.text).toContain('Temp<Pass>&123!');
     expect(rendered.text).toContain('https://admin.sagana.ph/login');
 
-    expect(rendered.attachments).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          filename: 'sagana_combination_mark.png',
-          content_id: 'sagana-combination-mark',
-        }),
-        expect.objectContaining({
-          filename: 'sagana_wordmark.png',
-          content_id: 'sagana-wordmark',
-        }),
-      ]),
-    );
+    expect(rendered.attachments).toEqual([
+      expect.objectContaining({
+        filename: 'sagana_email_banner.png',
+        content_id: 'sagana-email-banner',
+      }),
+    ]);
   });
 
   it('uses generic greeting when firstName is omitted', () => {
@@ -61,8 +54,9 @@ describe('buildAdminInviteEmail', () => {
         };
       });
 
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const isolated = require('./admin-invite.template') as typeof import('./admin-invite.template');
+      const isolated = jest.requireActual<
+        typeof import('./admin-invite.template')
+      >('./admin-invite.template');
       const rendered = isolated.buildAdminInviteEmail({
         email: 'admin@barangay3.ph',
         temporaryPassword: 'SecretPassword1!',
