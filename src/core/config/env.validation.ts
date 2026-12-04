@@ -4,6 +4,13 @@ const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   CLERK_SECRET_KEY: z.string().startsWith('sk_'),
   CLERK_PUBLISHABLE_KEY: z.string().startsWith('pk_'),
+  CLERK_WEBHOOK_SIGNING_SECRET: z
+    .string()
+    .optional()
+    .transform((val) => (val?.trim() ? val.trim() : undefined))
+    .refine((val) => !val || val.startsWith('whsec_'), {
+      message: 'CLERK_WEBHOOK_SIGNING_SECRET must start with whsec_',
+    }),
   PORT: z.coerce.number().default(3000),
   NODE_ENV: z
     .enum(['development', 'test', 'staging', 'production'])

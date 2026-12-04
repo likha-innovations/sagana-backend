@@ -1,0 +1,40 @@
+meta {
+  name: Clerk Admin Webhook
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/webhooks/clerk
+  body: json
+  auth: none
+}
+
+headers {
+  svix-id: msg_sample_123
+  svix-timestamp: 1700000000
+  svix-signature: v1,replace_with_valid_svix_signature
+}
+
+body:json {
+  {
+    "type": "user.created",
+    "data": {
+      "id": "user_2bX9K4M2P7Q1",
+      "first_name": "Barangay",
+      "last_name": "Admin",
+      "primary_email_address_id": "idn_123",
+      "email_addresses": [
+        {
+          "id": "idn_123",
+          "email_address": "admin.test@example.com"
+        }
+      ],
+      "public_metadata": {
+        "role": "admin",
+        "barangayId": "brgy_176",
+        "status": "pending"
+      }
+    }
+  }
+}

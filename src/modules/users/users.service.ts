@@ -255,6 +255,44 @@ export class UsersService {
     return presentUser(updated);
   }
 
+  async deleteOperator(userOrId: string | RequestUser, operatorId: string) {
+    const scope = await resolveUserBarangayScope(
+      this.prisma,
+      userOrId,
+      undefined,
+      { requiredForUser: true },
+    );
+
+    const operator = await this.prisma.user.findFirst({
+      where: {
+        id: operatorId,
+        role: 'operator',
+        ...(scope.isSuperAdmin
+          ? {}
+          : { barangayId: scope.barangayId as string }),
+      },
+      select: { id: true },
+    });
+
+    if (!operator) {
+      throw new NotFoundException('Operator not found in your barangay');
+    }
+
+    await this.deleteClerkUserIfPresent(operatorId);
+
+    await this.prisma.user.deleteMany({
+      where: {
+        id: operatorId,
+        role: 'operator',
+        ...(scope.isSuperAdmin
+          ? {}
+          : { barangayId: scope.barangayId as string }),
+      },
+    });
+
+    return { id: operatorId, deleted: true };
+  }
+
   async assignBarangay(userId: string, input: unknown) {
     const code = normalizeBarangayCode(input);
     await this.getProfile(userId);
@@ -383,6 +421,53 @@ export class UsersService {
       orderBy: { createdAt: 'desc' },
     });
     return admins.map(presentUser);
+  }
+
+  async deleteAdmin(adminId: string) {
+    const admin = await this.prisma.user.findUnique({
+      where: { id: adminId },
+      select: { id: true, role: true },
+    });
+
+    if (!admin || admin.role !== 'admin') {
+      throw new NotFoundException('Admin not found');
+    }
+
+    await this.deleteClerkUserIfPresent(adminId);
+
+    await this.prisma.user.deleteMany({
+      where: { id: adminId, role: 'admin' },
+    });
+
+    return { id: adminId, deleted: true };
+  }
+
+  private async deleteClerkUserIfPresent(userId: string) {
+    if (!process.env.CLERK_SECRET_KEY || userId.startsWith('dev_')) {
+      return;
+    }
+
+    const clerk = createClerkClient({
+      secretKey: process.env.CLERK_SECRET_KEY,
+    });
+    try {
+      await clerk.users.deleteUser(userId);
+    } catch (err: unknown) {
+      const clerkErr = err as {
+        status?: number;
+        errors?: Array<{ code?: string }>;
+      };
+      const isNotFound =
+        clerkErr?.status === 404 ||
+        clerkErr?.errors?.[0]?.code === 'resource_not_found';
+      if (!isNotFound) {
+        throw err;
+      }
+      this.logger.warn(
+        `Clerk user ${userId} already missing during deletion; cleaning up PostgreSQL row`,
+        UsersService.name,
+      );
+    }
   }
 
   async changeAdminPassword(

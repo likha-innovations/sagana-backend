@@ -18,7 +18,12 @@ import { UsersAdminController } from './users-admin.controller';
 import { UsersOperatorController } from './users-operator.controller';
 import { UsersService } from './users.service';
 
-jest.mock('@clerk/backend', () => ({ verifyToken: jest.fn() }));
+jest.mock('@clerk/backend', () => ({
+  verifyToken: jest.fn(),
+  createClerkClient: jest.fn(() => ({
+    users: { deleteUser: jest.fn().mockResolvedValue({ deleted: true }) },
+  })),
+}));
 
 describe('Admin authorization', () => {
   let app: INestApplication;
@@ -87,6 +92,7 @@ describe('Admin authorization', () => {
           return Promise.resolve({ ...target, ...data });
         },
       ),
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
   };
   const batches = {
@@ -170,6 +176,11 @@ describe('Admin authorization', () => {
         .auth(userId, { type: 'bearer' })
         .send({ status: 'suspended' })
         .expect(403);
+
+      await request(app.getHttpServer())
+        .delete('/operators/one')
+        .auth(userId, { type: 'bearer' })
+        .expect(403);
     },
   );
 
@@ -202,6 +213,25 @@ describe('Admin authorization', () => {
       .patch('/operators/two/status')
       .auth('admin', { type: 'bearer' })
       .send({ status: 'suspended' })
+      .expect(404);
+  });
+
+  it('deletes same-barangay operator when requested by admin', async () => {
+    const response = await request(app.getHttpServer())
+      .delete('/operators/one')
+      .auth('admin', { type: 'bearer' })
+      .expect(200);
+
+    expect(response.body.data).toEqual({ id: 'one', deleted: true });
+    expect(prisma.user.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'one', role: 'operator', barangayId: 'b1' },
+    });
+  });
+
+  it('returns 404 when deleting operator from another barangay', async () => {
+    await request(app.getHttpServer())
+      .delete('/operators/two')
+      .auth('admin', { type: 'bearer' })
       .expect(404);
   });
   it('requires a valid token', async () => {

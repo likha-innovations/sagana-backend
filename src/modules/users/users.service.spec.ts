@@ -11,10 +11,12 @@ describe('UsersService', () => {
   let prismaService: {
     user: {
       findMany: jest.Mock;
+      findFirst: jest.Mock;
       findUnique: jest.Mock;
       findUniqueOrThrow: jest.Mock;
       upsert: jest.Mock;
       update: jest.Mock;
+      deleteMany: jest.Mock;
     };
     barangay: { findUnique: jest.Mock };
   };
@@ -23,10 +25,12 @@ describe('UsersService', () => {
     prismaService = {
       user: {
         findMany: jest.fn(),
+        findFirst: jest.fn(),
         findUnique: jest.fn(),
         findUniqueOrThrow: jest.fn(),
         upsert: jest.fn(),
         update: jest.fn(),
+        deleteMany: jest.fn(),
       },
       barangay: {
         findUnique: jest.fn(),
@@ -472,7 +476,12 @@ describe('UsersService', () => {
       });
 
       const res = await service.changeAdminPassword(
-        { id: 'clerk_admin_1', role: 'admin', barangayId: 'b1', status: 'pending' },
+        {
+          id: 'clerk_admin_1',
+          role: 'admin',
+          barangayId: 'b1',
+          status: 'pending',
+        },
         'OldTempPass123!',
         'NewStrongPass123!',
       );
@@ -490,7 +499,11 @@ describe('UsersService', () => {
     it('changeAdminPassword leaves non-pending status unchanged', async () => {
       const verifyPassword = jest.fn().mockResolvedValue({ verified: true });
       const getUser = jest.fn().mockResolvedValue({
-        publicMetadata: { role: 'admin', barangayId: 'b1', status: 'suspended' },
+        publicMetadata: {
+          role: 'admin',
+          barangayId: 'b1',
+          status: 'suspended',
+        },
       });
       const updateUser = jest.fn().mockResolvedValue({});
       jest.mocked(createClerkClient).mockReturnValue({
@@ -505,7 +518,12 @@ describe('UsersService', () => {
       });
 
       const res = await service.changeAdminPassword(
-        { id: 'clerk_admin_1', role: 'admin', barangayId: 'b1', status: 'suspended' },
+        {
+          id: 'clerk_admin_1',
+          role: 'admin',
+          barangayId: 'b1',
+          status: 'suspended',
+        },
         'OldPass123!',
         'NewStrongPass123!',
       );
@@ -528,6 +546,217 @@ describe('UsersService', () => {
       expect(prismaService.user.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { role: 'operator' } }),
       );
+    });
+  });
+
+  describe('deleteAdmin', () => {
+    it('hard-deletes admin from Clerk and PostgreSQL', async () => {
+      const prevSecret = process.env.CLERK_SECRET_KEY;
+      process.env.CLERK_SECRET_KEY = 'sk_test_123';
+      const deleteUser = jest.fn().mockResolvedValue({ deleted: true });
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { deleteUser },
+      } as never);
+
+      prismaService.user.findUnique.mockResolvedValue({
+        id: 'user_admin_1',
+        role: 'admin',
+      });
+      prismaService.user.deleteMany.mockResolvedValue({ count: 1 });
+
+      try {
+        const res = await service.deleteAdmin('user_admin_1');
+        expect(deleteUser).toHaveBeenCalledWith('user_admin_1');
+        expect(prismaService.user.deleteMany).toHaveBeenCalledWith({
+          where: { id: 'user_admin_1', role: 'admin' },
+        });
+        expect(res).toEqual({ id: 'user_admin_1', deleted: true });
+      } finally {
+        if (prevSecret === undefined) {
+          delete process.env.CLERK_SECRET_KEY;
+        } else {
+          process.env.CLERK_SECRET_KEY = prevSecret;
+        }
+      }
+    });
+
+    it('throws NotFoundException when user is missing or not an admin', async () => {
+      prismaService.user.findUnique.mockResolvedValue(null);
+      await expect(service.deleteAdmin('missing')).rejects.toMatchObject({
+        status: 404,
+      });
+
+      prismaService.user.findUnique.mockResolvedValue({
+        id: 'user_op_1',
+        role: 'operator',
+      });
+      await expect(service.deleteAdmin('user_op_1')).rejects.toMatchObject({
+        status: 404,
+      });
+      expect(prismaService.user.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('cleans up PostgreSQL row when Clerk returns 404', async () => {
+      const prevSecret = process.env.CLERK_SECRET_KEY;
+      process.env.CLERK_SECRET_KEY = 'sk_test_123';
+      const deleteUser = jest.fn().mockRejectedValue({ status: 404 });
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { deleteUser },
+      } as never);
+
+      prismaService.user.findUnique.mockResolvedValue({
+        id: 'user_admin_1',
+        role: 'admin',
+      });
+      prismaService.user.deleteMany.mockResolvedValue({ count: 1 });
+
+      try {
+        const res = await service.deleteAdmin('user_admin_1');
+        expect(prismaService.user.deleteMany).toHaveBeenCalledWith({
+          where: { id: 'user_admin_1', role: 'admin' },
+        });
+        expect(res).toEqual({ id: 'user_admin_1', deleted: true });
+      } finally {
+        if (prevSecret === undefined) {
+          delete process.env.CLERK_SECRET_KEY;
+        } else {
+          process.env.CLERK_SECRET_KEY = prevSecret;
+        }
+      }
+    });
+  });
+
+  describe('deleteOperator', () => {
+    it('hard-deletes same-barangay operator from Clerk and PostgreSQL', async () => {
+      const prevSecret = process.env.CLERK_SECRET_KEY;
+      process.env.CLERK_SECRET_KEY = 'sk_test_123';
+      const deleteUser = jest.fn().mockResolvedValue({ deleted: true });
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { deleteUser },
+      } as never);
+
+      prismaService.user.findFirst.mockResolvedValue({ id: 'user_op_1' });
+      prismaService.user.deleteMany.mockResolvedValue({ count: 1 });
+
+      try {
+        const res = await service.deleteOperator(
+          {
+            id: 'admin_1',
+            role: 'admin',
+            barangayId: 'brgy_176',
+            status: 'active',
+          },
+          'user_op_1',
+        );
+        expect(prismaService.user.findFirst).toHaveBeenCalledWith({
+          where: {
+            id: 'user_op_1',
+            role: 'operator',
+            barangayId: 'brgy_176',
+          },
+          select: { id: true },
+        });
+        expect(deleteUser).toHaveBeenCalledWith('user_op_1');
+        expect(prismaService.user.deleteMany).toHaveBeenCalledWith({
+          where: {
+            id: 'user_op_1',
+            role: 'operator',
+            barangayId: 'brgy_176',
+          },
+        });
+        expect(res).toEqual({ id: 'user_op_1', deleted: true });
+      } finally {
+        if (prevSecret === undefined) {
+          delete process.env.CLERK_SECRET_KEY;
+        } else {
+          process.env.CLERK_SECRET_KEY = prevSecret;
+        }
+      }
+    });
+
+    it('throws NotFoundException when operator is missing or in another barangay', async () => {
+      prismaService.user.findFirst.mockResolvedValue(null);
+      await expect(
+        service.deleteOperator(
+          {
+            id: 'admin_1',
+            role: 'admin',
+            barangayId: 'brgy_176',
+            status: 'active',
+          },
+          'user_op_other',
+        ),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(prismaService.user.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('allows superadmin to delete operator across barangays', async () => {
+      const prevSecret = process.env.CLERK_SECRET_KEY;
+      delete process.env.CLERK_SECRET_KEY;
+      prismaService.user.findFirst.mockResolvedValue({ id: 'user_op_2' });
+      prismaService.user.deleteMany.mockResolvedValue({ count: 1 });
+
+      try {
+        const res = await service.deleteOperator(
+          {
+            id: 'superadmin_1',
+            role: 'superadmin',
+            barangayId: null,
+            status: 'active',
+          },
+          'user_op_2',
+        );
+        expect(prismaService.user.findFirst).toHaveBeenCalledWith({
+          where: { id: 'user_op_2', role: 'operator' },
+          select: { id: true },
+        });
+        expect(prismaService.user.deleteMany).toHaveBeenCalledWith({
+          where: { id: 'user_op_2', role: 'operator' },
+        });
+        expect(res).toEqual({ id: 'user_op_2', deleted: true });
+      } finally {
+        if (prevSecret !== undefined) {
+          process.env.CLERK_SECRET_KEY = prevSecret;
+        }
+      }
+    });
+
+    it('cleans up PostgreSQL row when Clerk returns 404', async () => {
+      const prevSecret = process.env.CLERK_SECRET_KEY;
+      process.env.CLERK_SECRET_KEY = 'sk_test_123';
+      const deleteUser = jest.fn().mockRejectedValue({ status: 404 });
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { deleteUser },
+      } as never);
+
+      prismaService.user.findFirst.mockResolvedValue({ id: 'user_op_1' });
+      prismaService.user.deleteMany.mockResolvedValue({ count: 1 });
+
+      try {
+        const res = await service.deleteOperator(
+          {
+            id: 'admin_1',
+            role: 'admin',
+            barangayId: 'brgy_176',
+            status: 'active',
+          },
+          'user_op_1',
+        );
+        expect(prismaService.user.deleteMany).toHaveBeenCalledWith({
+          where: {
+            id: 'user_op_1',
+            role: 'operator',
+            barangayId: 'brgy_176',
+          },
+        });
+        expect(res).toEqual({ id: 'user_op_1', deleted: true });
+      } finally {
+        if (prevSecret === undefined) {
+          delete process.env.CLERK_SECRET_KEY;
+        } else {
+          process.env.CLERK_SECRET_KEY = prevSecret;
+        }
+      }
     });
   });
 });
