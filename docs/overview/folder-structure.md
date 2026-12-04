@@ -103,9 +103,15 @@ src/modules/
 ├── users/
 │   ├── dto/
 │   │   └── update-profile.dto.ts   # Zod schema & DTO for profile updates
-│   ├── users-operator.controller.ts # Handlers for /me (GET, PATCH)
-│   ├── users-admin.controller.ts   # Admin operator management handlers
-│   ├── users.service.ts            # User queries and updates via Prisma
-│   ├── users.module.ts             # Module definition
-│   └── *.spec.ts                   # Unit tests
+│   ├── users-operator.controller.ts   # Handlers for /me (GET, PATCH, POST)
+│   ├── users-admin.controller.ts      # Admin operator management & delete handlers
+│   ├── users-superadmin.controller.ts # Superadmin admin CRUD & delete handlers
+│   ├── users.service.ts               # User queries, Clerk sync & deletions
+│   ├── users.module.ts                # Module definition
+│   └── *.spec.ts                      # Unit tests
+├── webhooks/
+│   ├── webhooks.controller.ts      # Public POST /webhooks/clerk endpoint
+│   ├── webhooks.service.ts         # Svix signature verification & admin sync/delete
+│   ├── webhooks.module.ts          # Module definition
+│   └── webhooks.service.spec.ts    # Unit tests
 ```
