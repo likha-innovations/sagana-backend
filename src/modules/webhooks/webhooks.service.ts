@@ -7,11 +7,13 @@ import { ConfigService } from '@nestjs/config';
 import { verifyWebhook } from '@clerk/backend/webhooks';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
+import { UsersService } from '../users/users.service';
 
 export interface ClerkWebhookResult {
   received: true;
   action: 'synced' | 'deleted' | 'ignored';
   userId?: string;
+  deletedOperatorIds?: string[];
 }
 
 @Injectable()
@@ -20,6 +22,7 @@ export class WebhooksService {
     private readonly prisma: PrismaService,
     private readonly logger: LoggerService,
     private readonly configService: ConfigService,
+    private readonly usersService: UsersService,
   ) {}
 
   async handleClerkWebhook(
@@ -139,21 +142,22 @@ export class WebhooksService {
         return { received: true, action: 'ignored' };
       }
 
-      const result = await this.prisma.user.deleteMany({
-        where: { id, role: 'admin' },
-      });
+      const result = await this.usersService.handleClerkAdminDeleted(id);
 
-      if (result.count > 0) {
+      if (result.deleted) {
         this.logger.log(
-          `Hard-deleted admin user ${id} via user.deleted`,
+          `Hard-deleted admin user ${id} via user.deleted (cascaded ${result.deletedOperatorIds.length} operators)`,
           WebhooksService.name,
         );
       }
 
       return {
         received: true,
-        action: result.count > 0 ? 'deleted' : 'ignored',
+        action: result.deleted ? 'deleted' : 'ignored',
         userId: id,
+        ...(result.deletedOperatorIds.length > 0
+          ? { deletedOperatorIds: result.deletedOperatorIds }
+          : {}),
       };
     }
 

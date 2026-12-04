@@ -221,15 +221,16 @@ Hard-deletes a barangay admin from both **Clerk** and **PostgreSQL** (`@SuperAdm
 * **Headers:** `Authorization: Bearer <clerk_session_token>`
 * **Behavior:**
   * Verifies the target user exists in PostgreSQL with `role === 'admin'`.
-  * Deletes the user in Clerk (tolerating Clerk `404` / `resource_not_found`, and skipping Clerk for `dev_*` local bypass IDs).
-  * Hard-deletes the row in PostgreSQL via `deleteMany({ where: { id, role: 'admin' } })`.
+  * Checks PostgreSQL for any remaining admins in `admin.barangayId`. If none remain (`count === 0`), cascade-deletes all operators in that barangay from both **Clerk** and **PostgreSQL** (tolerating Clerk `404` / `resource_not_found`, and skipping Clerk for `dev_*` local bypass IDs).
+  * Deletes the admin in Clerk and hard-deletes the admin row in PostgreSQL.
 * **Success Response (`200 OK`):**
   ```json
   {
     "success": true,
     "data": {
       "id": "user_123",
-      "deleted": true
+      "deleted": true,
+      "deletedOperatorIds": ["user_op_1", "user_op_2"]
     },
     "timestamp": "2026-12-04T04:00:00.000Z"
   }

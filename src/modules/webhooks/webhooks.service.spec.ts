@@ -7,6 +7,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { verifyWebhook } from '@clerk/backend/webhooks';
 import { LoggerService } from '../../core/logger/logger.service';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
+import { UsersService } from '../users/users.service';
 import { WebhooksService } from './webhooks.service';
 
 jest.mock('@clerk/backend/webhooks', () => ({
@@ -27,6 +28,9 @@ describe('WebhooksService', () => {
   let configService: {
     get: jest.Mock;
   };
+  let usersService: {
+    handleClerkAdminDeleted: jest.Mock;
+  };
 
   beforeEach(async () => {
     prismaService = {
@@ -41,6 +45,9 @@ describe('WebhooksService', () => {
     configService = {
       get: jest.fn().mockReturnValue('whsec_test_123'),
     };
+    usersService = {
+      handleClerkAdminDeleted: jest.fn(),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -51,6 +58,7 @@ describe('WebhooksService', () => {
           useValue: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
         },
         { provide: ConfigService, useValue: configService },
+        { provide: UsersService, useValue: usersService },
       ],
     }).compile();
 
@@ -192,27 +200,34 @@ describe('WebhooksService', () => {
     expect(prismaService.user.upsert).not.toHaveBeenCalled();
   });
 
-  it('hard-deletes admin on user.deleted and ignores non-admin/missing rows', async () => {
+  it('delegates user.deleted to handleClerkAdminDeleted and returns cascaded operator IDs', async () => {
     jest.mocked(verifyWebhook).mockResolvedValue({
       type: 'user.deleted',
       data: { id: 'user_admin_1', deleted: true },
     } as never);
 
-    prismaService.user.deleteMany.mockResolvedValue({ count: 1 });
+    usersService.handleClerkAdminDeleted.mockResolvedValue({
+      deleted: true,
+      deletedOperatorIds: ['user_op_1'],
+    });
     const deleted = await service.handleClerkWebhook(
       Buffer.from('{"type":"user.deleted"}'),
       { 'svix-id': 'msg_4' },
     );
-    expect(prismaService.user.deleteMany).toHaveBeenCalledWith({
-      where: { id: 'user_admin_1', role: 'admin' },
-    });
+    expect(usersService.handleClerkAdminDeleted).toHaveBeenCalledWith(
+      'user_admin_1',
+    );
     expect(deleted).toEqual({
       received: true,
       action: 'deleted',
       userId: 'user_admin_1',
+      deletedOperatorIds: ['user_op_1'],
     });
 
-    prismaService.user.deleteMany.mockResolvedValue({ count: 0 });
+    usersService.handleClerkAdminDeleted.mockResolvedValue({
+      deleted: false,
+      deletedOperatorIds: [],
+    });
     const ignored = await service.handleClerkWebhook(
       Buffer.from('{"type":"user.deleted"}'),
       { 'svix-id': 'msg_5' },

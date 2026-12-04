@@ -10,14 +10,11 @@ The **Webhooks Module** ([`src/modules/webhooks/`](../../src/modules/webhooks/we
    - `user.created` and `user.updated` events are processed **only** when `public_metadata.role === 'admin'`.
    - Operator and superadmin events are ignored (`200 OK` with `action: "ignored"`), leaving the mobile operator onboarding flow (`POST /me/barangay-code`, `PATCH /me`, and lazy JIT sync in `ClerkAuthGuard` / `UsersService.getProfile`) completely untouched.
    - This prevents race conditions during mobile signup (where `POST /me/barangay-code` runs milliseconds after Clerk user creation) and ensures Clerk edits never overwrite PostgreSQL-owned operator fields (`barangayId`, `status`, `birthday`).
-2. **Hard-Delete on `user.deleted`:**
-   - Because Clerk's `user.deleted` payload contains only `{ id, deleted: true }` (without `public_metadata`), [`WebhooksService`](../../src/modules/webhooks/webhooks.service.ts) runs:
-     ```ts
-     await this.prisma.user.deleteMany({
-       where: { id, role: 'admin' },
-     });
-     ```
-   - This guarantees operators and superadmins are never deleted by webhook and keeps Svix retries idempotent (`count === 0` returns `action: "ignored"` with `200 OK`).
+2. **Hard-Delete & Last-Admin Cascade on `user.deleted`:**
+   - Because Clerk's `user.deleted` payload contains only `{ id, deleted: true }` (without `public_metadata` or `barangayId`), [`WebhooksService`](../../src/modules/webhooks/webhooks.service.ts) delegates to [`UsersService.handleClerkAdminDeleted`](../../src/modules/users/users.service.ts):
+     - Looks up the user in PostgreSQL; if missing or `role !== 'admin'`, ignores the event (`200 OK`, `action: "ignored"`).
+     - If `admin.barangayId` is set and **no other admin remains** in that barangay (`count === 0`), cascade-deletes all operators in `admin.barangayId` from both **Clerk** and **PostgreSQL**.
+     - Hard-deletes the admin row from PostgreSQL (`deleteMany({ where: { id, role: 'admin' } })`), keeping Svix retries idempotent.
 3. **Why `rawBody: true` Is Required:**
    - [`src/main.ts`](../../src/main.ts) enables `NestFactory.create(AppModule, { bufferLogs: true, rawBody: true })` so NestJS preserves the exact unparsed request bytes on `req.rawBody`.
    - Clerk (via Svix) computes the `svix-signature` HMAC over the exact wire bytes; re-serializing `req.body` would break signature verification.
@@ -85,7 +82,7 @@ Possible `action` values: `"synced"`, `"deleted"`, `"ignored"`.
 | :--- | :--- | :--- | :--- |
 | **`user.created`** | `public_metadata.role === 'admin'` | `prisma.user.upsert` (validates `barangayId` against `barangays` table; defaults `status` to `'active'` if omitted) | Safe on Svix retries and when `POST /superadmin/admins` already created the row |
 | **`user.updated`** | `public_metadata.role === 'admin'` | `prisma.user.upsert` (updates `firstName`, `lastName`, `email`, `barangayId`, `status` when present) | Safe on Svix retries and when `POST /admin/change-password` updates `status` |
-| **`user.deleted`** | `role: 'admin'` in `WHERE` clause | `prisma.user.deleteMany({ where: { id, role: 'admin' } })` | Safe on retries; returns `action: "ignored"` if already deleted or non-admin |
+| **`user.deleted`** | Admin exists in PostgreSQL (`role === 'admin'`) | Hard-deletes admin in PostgreSQL; if no other admin remains in `admin.barangayId`, cascade-deletes that barangay's operators from Clerk + PostgreSQL | Safe on retries; returns `action: "ignored"` if already deleted or non-admin |
 | **Any other event** | — | None | Returns `200 OK` (`action: "ignored"`) |
 
 ---

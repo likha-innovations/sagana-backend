@@ -95,7 +95,8 @@ export class UsersSuperAdminController {
   @Delete(':id')
   @ApiOperation({
     summary: '[Superadmin] Delete a barangay admin',
-    description: 'Hard-deletes a barangay admin from Clerk and PostgreSQL.',
+    description:
+      'Hard-deletes a barangay admin from Clerk and PostgreSQL. If no other admin remains in the same barangay, cascade-deletes that barangay’s operators from Clerk and PostgreSQL as well.',
   })
   @ApiParam({
     name: 'id',
@@ -107,7 +108,11 @@ export class UsersSuperAdminController {
     description: 'Admin deleted.',
     content: {
       'application/json': {
-        example: successExample({ id: 'user_123', deleted: true }),
+        example: successExample({
+          id: 'user_123',
+          deleted: true,
+          deletedOperatorIds: [],
+        }),
       },
     },
   })

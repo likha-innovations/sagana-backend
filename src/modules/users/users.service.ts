@@ -424,22 +424,77 @@ export class UsersService {
   }
 
   async deleteAdmin(adminId: string) {
-    const admin = await this.prisma.user.findUnique({
-      where: { id: adminId },
-      select: { id: true, role: true },
-    });
+    const result = await this.cascadeDeleteAdmin(adminId, true);
 
-    if (!admin || admin.role !== 'admin') {
+    if (!result.found) {
       throw new NotFoundException('Admin not found');
     }
 
-    await this.deleteClerkUserIfPresent(adminId);
+    return {
+      id: adminId,
+      deleted: true,
+      deletedOperatorIds: result.deletedOperatorIds,
+    };
+  }
+
+  async handleClerkAdminDeleted(adminId: string) {
+    const result = await this.cascadeDeleteAdmin(adminId, false);
+    return {
+      deleted: result.found,
+      deletedOperatorIds: result.deletedOperatorIds,
+    };
+  }
+
+  private async cascadeDeleteAdmin(
+    adminId: string,
+    deleteAdminInClerk: boolean,
+  ): Promise<{ found: boolean; deletedOperatorIds: string[] }> {
+    const admin = await this.prisma.user.findUnique({
+      where: { id: adminId },
+      select: { id: true, role: true, barangayId: true },
+    });
+
+    if (!admin || admin.role !== 'admin') {
+      return { found: false, deletedOperatorIds: [] };
+    }
+
+    let deletedOperatorIds: string[] = [];
+    if (admin.barangayId) {
+      const remainingAdmins = await this.prisma.user.count({
+        where: {
+          role: 'admin',
+          barangayId: admin.barangayId,
+          id: { not: adminId },
+        },
+      });
+      if (remainingAdmins === 0) {
+        const operators = await this.prisma.user.findMany({
+          where: { role: 'operator', barangayId: admin.barangayId },
+          select: { id: true },
+        });
+        deletedOperatorIds = operators.map((op) => op.id);
+      }
+    }
+
+    for (const operatorId of deletedOperatorIds) {
+      await this.deleteClerkUserIfPresent(operatorId);
+    }
+
+    if (deleteAdminInClerk) {
+      await this.deleteClerkUserIfPresent(adminId);
+    }
+
+    if (deletedOperatorIds.length > 0) {
+      await this.prisma.user.deleteMany({
+        where: { id: { in: deletedOperatorIds }, role: 'operator' },
+      });
+    }
 
     await this.prisma.user.deleteMany({
       where: { id: adminId, role: 'admin' },
     });
 
-    return { id: adminId, deleted: true };
+    return { found: true, deletedOperatorIds };
   }
 
   private async deleteClerkUserIfPresent(userId: string) {
