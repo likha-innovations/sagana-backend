@@ -43,7 +43,7 @@ describe('Core Flows: Telemetry, Notifications & Webhooks (e2e)', () => {
     });
     expect(ctx.mqttMock.publish).toHaveBeenCalledWith(
       `sagana/devices/${seeded.machineA.macAddress}/commands`,
-      expect.stringContaining('"action":"restart"'),
+      { action: 'restart', payload: {} },
     );
   });
 
