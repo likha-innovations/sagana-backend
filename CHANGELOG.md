@@ -12,11 +12,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@CurrentUser()` parameter decorator in `src/core/decorators/current-user.decorator.ts` supporting full user injection or single-field extraction.
 - Global typing augmentation in `src/core/types/auth.types.ts` for Express `Request.user`.
 - Compost batch creation and sensor reading endpoints for active composting cycles.
-- Database seed script enhancements supporting configurable connection environments.
+- **Hierarchical RBAC & Superadmin Provisioning (#102)**: Added hierarchical role guards, barangay scope helper with `barangayId` query scoping across modules, superadmin admin provisioning, password activation (`POST /admin/change-password`), and `dev_superadmin` dev-auth bypass.
+- **Clerk Admin Webhooks & User Deletion (#105)**: Added Clerk admin webhook ingestion and user delete endpoints with cascade deletion of barangay operators when the last admin is deleted.
+- **Branded Admin Invite Emails (#103)**: Added branded HTML admin invite email template with inline banner assets and guarded template/asset error handling.
+- **Notifications & Consolidated Automation Logs (#71, #73, #86)**: Added `notifications` entity with composite indexes, REST API, Bruno collection, deduplicated offline/back-online alerts, door and physical collection button warnings, and consolidated blower/sprinkler automation logs with machine-scoped filtering.
+- **Device Twin & Aeration Sync (#86, #89)**: Added `machines.configuration` device twin, `serverTime` and `targetEndTime` in machine overview for client clock/countdown sync, and automatic `AERATION_CONFIG` push on MQTT reconnect.
+- **JSON Sensor Readings & Hot/Cold Telemetry Path (#94)**: Replaced `telemetry_logs` with JSON-based `sensor_readings` and `machines.live_state`, added hot-path WebSocket / cold-path DB intervals, positional sensor payloads, `BATCH_STATE` firmware sync, prefixed IDs (`ids.ts`), `batchId` pagination (#63), and anomaly/shutdown pending flush (#90).
+- **Socket.IO Barangay Rooms (#68)**: Authenticated WebSocket connections and scoped broadcasts to barangay rooms.
+- **User Name Split (#100)**: Split `User.name` into `first_name` and `last_name` with backfill migration, Clerk sync, and computed `fullName`.
+- **Database & Seed Tooling (#69, #95, #101)**: Added barangay seeding, hourly scientific sensor/automation seed data protecting real records, and `db:migrate:deploy` / `db:migrate:status` scripts.
 
 ### Changed
 - `AdminGuard` refactored to perform synchronous in-memory role verification against `request.user.role`, eliminating redundant database lookups on admin endpoints (#59).
 - Exported `UsersService` from `UsersModule` to support JIT synchronization in auth guard.
+- **BREAKING (#86)**: Removed `/api` global route prefix and moved Swagger UI documentation to `/docs`.
+- **BREAKING (#94, #98)**: Dropped redundant `machineId` and `macAddress` from `sensor_readings` and removed `userId` from `CompostBatch` and `Notification`.
+- **Machine Re-Provisioning (#94)**: Allowed registering a machine without `name` to preserve its existing name on re-provisioning; defaulted newly registered machines to `offline` until MQTT connects.
+- **Documentation (#96, #104)**: Synced VitePress docs with RBAC, barangay scoping, schema, notifications, and architecture updates.
+
+### Fixed
+- **Admin Delete & Webhook Races (#105)**: Serialized admin cascade delete with webhook sync and prevented stale `user.updated` events from recreating deleted admins.
+- **Admin Provisioning Reliability (#102)**: Handled Clerk rollback and pending activation retries.
+- **Telemetry & Machine Safety (#68, #71, #88, #94)**: Scoped REST/WebSocket device commands and `join_barangay` to caller's barangay, blocked removing machines with active compost batches, ignored removed machines on telemetry ingestion with `FACTORY_RESET`, bounded `rotateCode` retries, and scoped `attachLatestReadings` to active batches only.
+- **Automation & Config Atomicity (#86)**: Preserved legacy automation logs, fixed blower filters, and serialized aeration config updates.
 
 ---
 
