@@ -1,25 +1,21 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { App } from 'supertest/types';
-import { AppModule } from './../src/app.module';
-import { TransformResponseInterceptor } from './../src/core/interceptors/transform-response.interceptor';
+import { createE2eApp, type E2eAppContext } from './helpers/e2e-app';
 
 describe('AppController (e2e)', () => {
-  let app: INestApplication<App>;
+  let ctx: E2eAppContext;
 
-  beforeEach(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
+  beforeAll(async () => {
+    ctx = await createE2eApp();
+  });
 
-    app = moduleFixture.createNestApplication();
-    app.useGlobalInterceptors(new TransformResponseInterceptor());
-    await app.init();
+  afterAll(async () => {
+    await ctx.app.close();
   });
 
   it('/ (GET)', async () => {
-    const response = await request(app.getHttpServer()).get('/').expect(200);
+    const response = await request(ctx.app.getHttpServer())
+      .get('/')
+      .expect(200);
 
     expect(response.body).toMatchObject({
       success: true,
@@ -33,7 +29,7 @@ describe('AppController (e2e)', () => {
   });
 
   it('/health (GET)', async () => {
-    const response = await request(app.getHttpServer())
+    const response = await request(ctx.app.getHttpServer())
       .get('/health')
       .expect(200);
 
@@ -45,9 +41,5 @@ describe('AppController (e2e)', () => {
     });
     expect(typeof response.body.data.uptime).toBe('number');
     expect(response.body.timestamp).toBeDefined();
-  });
-
-  afterEach(async () => {
-    await app.close();
   });
 });

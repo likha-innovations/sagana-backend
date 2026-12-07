@@ -11,6 +11,21 @@ jobs:
     name: Build & Test
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sagana_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d sagana_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=5
+
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -39,9 +54,18 @@ jobs:
       - name: Run Unit Tests
         run: pnpm run test
 
-      # Optional: Uncomment if you want to run e2e tests in CI. 
-      # Note: This requires setting up a test database via Postgres service.
-      # - name: Run E2E Tests
-      #   run: pnpm run test:e2e
-      #   env:
-      #     DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+      - name: Run Prisma Migrations (Test DB)
+        run: pnpm run db:migrate:deploy
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sagana_test?sslmode=disable
+
+      - name: Run E2E Tests
+        run: pnpm run test:e2e
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sagana_test?sslmode=disable
+          NODE_ENV: test
+          CLERK_SECRET_KEY: sk_test_e2e_placeholder_key
+          CLERK_PUBLISHABLE_KEY: pk_test_e2e_placeholder_key
+          CLERK_WEBHOOK_SIGNING_SECRET: whsec_dGVzdF9zZWNyZXRfZm9yX2UyZQ==
+          ENABLE_DEV_AUTH_BYPASS: 'false'
+          MQTT_HOST: localhost
