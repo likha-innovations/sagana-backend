@@ -67,10 +67,10 @@ export async function resetDatabase(prisma: PrismaService): Promise<void> {
 
 export async function seedBaseData(prisma: PrismaService) {
   const barangayA = await prisma.barangay.create({
-    data: { name: 'Barangay Alpha', code: 'BRGY-AAA', status: 'active' },
+    data: { name: 'Barangay Alpha', code: 'AAA111', status: 'active' },
   });
   const barangayB = await prisma.barangay.create({
-    data: { name: 'Barangay Beta', code: 'BRGY-BBB', status: 'active' },
+    data: { name: 'Barangay Beta', code: 'BBB222', status: 'active' },
   });
 
   const adminA = await prisma.user.create({

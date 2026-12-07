@@ -55,7 +55,7 @@ describe('Auth, RBAC & Tenant Isolation (e2e)', () => {
       .set('Authorization', `Bearer ${seeded.adminA.id}`)
       .expect(200);
 
-    expect(adminRes.body.data).toMatchObject({ code: 'BRGY-AAA' });
+    expect(adminRes.body.data).toMatchObject({ code: 'AAA111' });
   });
 
   it('isolates machines by caller barangay', async () => {
