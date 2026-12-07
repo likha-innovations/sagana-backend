@@ -256,6 +256,44 @@ export class UsersService {
     return presentUser(updated);
   }
 
+  async deleteOperator(userOrId: string | RequestUser, operatorId: string) {
+    const scope = await resolveUserBarangayScope(
+      this.prisma,
+      userOrId,
+      undefined,
+      { requiredForUser: true },
+    );
+
+    const operator = await this.prisma.user.findFirst({
+      where: {
+        id: operatorId,
+        role: 'operator',
+        ...(scope.isSuperAdmin
+          ? {}
+          : { barangayId: scope.barangayId as string }),
+      },
+      select: { id: true },
+    });
+
+    if (!operator) {
+      throw new NotFoundException('Operator not found in your barangay');
+    }
+
+    await this.deleteClerkUserIfPresent(operatorId);
+
+    await this.prisma.user.deleteMany({
+      where: {
+        id: operatorId,
+        role: 'operator',
+        ...(scope.isSuperAdmin
+          ? {}
+          : { barangayId: scope.barangayId as string }),
+      },
+    });
+
+    return { id: operatorId, deleted: true };
+  }
+
   async assignBarangay(userId: string, input: unknown) {
     const code = normalizeBarangayCode(input);
     await this.getProfile(userId);
@@ -385,6 +423,150 @@ export class UsersService {
       orderBy: { createdAt: 'desc' },
     });
     return admins.map(presentUser);
+  }
+
+  async deleteAdmin(adminId: string) {
+    const result = await this.cascadeDeleteAdmin(adminId, true);
+
+    if (!result.found) {
+      throw new NotFoundException('Admin not found');
+    }
+
+    return {
+      id: adminId,
+      deleted: true,
+      deletedOperatorIds: result.deletedOperatorIds,
+    };
+  }
+
+  async handleClerkAdminDeleted(adminId: string) {
+    const result = await this.cascadeDeleteAdmin(adminId, false);
+    return {
+      deleted: result.found,
+      deletedOperatorIds: result.deletedOperatorIds,
+    };
+  }
+
+  private async cascadeDeleteAdmin(
+    adminId: string,
+    deleteAdminInClerk: boolean,
+  ): Promise<{ found: boolean; deletedOperatorIds: string[] }> {
+    const plan = await this.prisma.$transaction(async (tx) => {
+      const admin = await tx.user.findUnique({
+        where: { id: adminId },
+        select: { id: true, role: true, barangayId: true },
+      });
+
+      if (!admin || admin.role !== 'admin') {
+        return { found: false, operatorIdsToDelete: [] as string[] };
+      }
+
+      let lockedAdmin = admin;
+      if (admin.barangayId) {
+        await tx.$queryRaw`
+          SELECT barangay_id FROM barangays
+          WHERE barangay_id = ${admin.barangayId} FOR UPDATE
+        `;
+        const refetched = await tx.user.findUnique({
+          where: { id: adminId },
+          select: { id: true, role: true, barangayId: true },
+        });
+        if (!refetched || refetched.role !== 'admin') {
+          return { found: false, operatorIdsToDelete: [] as string[] };
+        }
+        lockedAdmin = refetched;
+      }
+
+      await tx.user.updateMany({
+        where: { id: adminId, role: 'admin' },
+        data: { status: 'deleting' },
+      });
+
+      let operatorIdsToDelete: string[] = [];
+      if (lockedAdmin.barangayId) {
+        const remainingAdmins = await tx.user.count({
+          where: {
+            role: 'admin',
+            barangayId: lockedAdmin.barangayId,
+            id: { not: adminId },
+            status: { not: 'deleting' },
+          },
+        });
+        const operators =
+          remainingAdmins === 0
+            ? await tx.user.findMany({
+                where: {
+                  role: 'operator',
+                  barangayId: lockedAdmin.barangayId,
+                },
+                select: { id: true },
+              })
+            : await tx.user.findMany({
+                where: {
+                  role: 'operator',
+                  barangayId: lockedAdmin.barangayId,
+                  status: 'deleting',
+                },
+                select: { id: true },
+              });
+        operatorIdsToDelete = operators.map((op) => op.id);
+      }
+
+      return { found: true, operatorIdsToDelete };
+    });
+
+    if (!plan.found) {
+      return { found: false, deletedOperatorIds: [] };
+    }
+
+    for (const operatorId of plan.operatorIdsToDelete) {
+      await this.prisma.user.updateMany({
+        where: { id: operatorId, role: 'operator' },
+        data: { status: 'deleting' },
+      });
+      await this.deleteClerkUserIfPresent(operatorId);
+      await this.prisma.user.deleteMany({
+        where: { id: operatorId, role: 'operator' },
+      });
+    }
+
+    if (deleteAdminInClerk) {
+      await this.deleteClerkUserIfPresent(adminId);
+    }
+
+    await this.prisma.user.deleteMany({
+      where: { id: adminId, role: 'admin' },
+    });
+
+    return { found: true, deletedOperatorIds: plan.operatorIdsToDelete };
+  }
+
+  private async deleteClerkUserIfPresent(userId: string) {
+    if (!process.env.CLERK_SECRET_KEY || userId.startsWith('dev_')) {
+      return;
+    }
+
+    const clerk = createClerkClient({
+      secretKey: process.env.CLERK_SECRET_KEY,
+    });
+    try {
+      await clerk.users.deleteUser(userId);
+    } catch (err: unknown) {
+      const clerkErr = err as {
+        status?: number;
+        errors?: Array<{ code?: string }>;
+      };
+      const isNotFound =
+        clerkErr?.status === 404 ||
+        clerkErr?.errors?.[0]?.code === 'resource_not_found';
+      if (!isNotFound) {
+        throw err;
+      }
+      this.logger.warn(
+        `Clerk user ${userId} already missing during deletion; cleaning up PostgreSQL row`,
+        UsersService.name,
+      );
+    }
   }
 
   async changeAdminPassword(

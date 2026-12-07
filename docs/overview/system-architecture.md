@@ -13,10 +13,10 @@ flowchart TD
     Client["📱 Client App (Mobile / Web)"] --> Middleware["1. CORS Middleware"]
     Middleware --> Throttler["2. ThrottlerGuard (Rate Limit: 100 req/min)"]
     Throttler --> Auth["3. ClerkAuthGuard (JWT Verification & Context Hydration)"]
-    Auth --> AdminCheck{"Has @AdminOnly()?"}
-    AdminCheck -->|YES| AdminGuard["4a. AdminGuard (In-Memory Role Check)"]
-    AdminCheck -->|NO| Validation["4b. ZodValidationPipe (DTO Parsing)"]
-    AdminGuard --> Validation
+    Auth --> RoleCheck{"Has Role Guard?<br/>(@SuperAdminOnly / @AdminOnly / @OperatorOnly)"}
+    RoleCheck -->|YES| RoleGuard["4a. Role Guard (In-Memory Role & Pending Check)"]
+    RoleCheck -->|NO| Validation["4b. ZodValidationPipe (DTO Parsing)"]
+    RoleGuard --> Validation
     Validation --> Handler["5. Controller & Domain Service Execution"]
     
     Handler --> Result{Execution Result}
@@ -53,9 +53,10 @@ flowchart TD
    * `mqtt/` — HiveMQ Cloud TLS connection, automatic reconnects, and message dispatching.
 3. **Feature Modules (`src/modules/`)**:
    Encapsulates domain-specific business logic:
-   * `users/` — User profiles, operator listings, and Clerk synchronization.
+   * `users/` — User profiles, operator management, superadmin admin provisioning, password activation, and Clerk synchronization.
    * `machines/` — Composting hardware management, MAC registration, Wi-Fi pairing, soft-deletion, and downlink name sync.
    * `batches/` — Composting batch lifecycle, feedstock weight combinations, output yields, and historical sensor time-series.
    * `feedstocks/` — Organic feedstock catalog and waste categories.
    * `barangays/` — Local government administrative areas for multi-tenant scoping.
+   * `notifications/` — Database-backed in-app alerts and Socket.IO dispatch to barangay rooms.
    * `telemetry/` — MQTT HiveMQ ingestion, device status tracking, downlink commands, and Socket.IO real-time gateway broadcasting (`/telemetry`).

@@ -6,7 +6,7 @@ The Batches module tracks composting batch lifecycles, feedstock weights, harves
 
 ## Endpoints Overview
 
-All routes require Bearer token authentication and operate strictly on non-removed machines within the authenticated operator's assigned barangay. Batch or machine identifiers outside that scope return `404 Not Found`.
+All routes require Bearer token authentication and operate on non-removed machines within the user's assigned barangay (`superadmin` may pass optional `?barangayId=` on `GET /batches`). Batch or machine identifiers outside that scope return `404 Not Found`.
 
 | Method | Endpoint | Protected | Description |
 | :--- | :--- | :---: | :--- |

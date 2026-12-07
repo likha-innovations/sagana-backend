@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -123,6 +124,49 @@ export class UsersAdminController {
       operatorId,
       body.status,
     );
+  }
+
+  @AdminOnly()
+  @Delete('operators/:id')
+  @ApiOperation({
+    summary: '[Admin] Delete an operator',
+    description:
+      'Hard-deletes an operator in the admin’s assigned barangay from Clerk and PostgreSQL.',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'Operator Clerk User ID',
+    example: 'user_123',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Operator deleted successfully.',
+    content: {
+      'application/json': {
+        example: successExample({ id: 'user_123', deleted: true }),
+      },
+    },
+  })
+  @ApiErrorExample(
+    401,
+    'Authentication required.',
+    'Authentication token missing',
+  )
+  @ApiErrorExample(
+    403,
+    'Admin access and barangay assignment required.',
+    'Admin access required',
+  )
+  @ApiErrorExample(
+    404,
+    'Operator not found in your barangay.',
+    'Operator not found in your barangay',
+  )
+  deleteOperator(
+    @CurrentUser() user: RequestUser,
+    @Param('id') operatorId: string,
+  ) {
+    return this.usersService.deleteOperator(user, operatorId);
   }
 
   @Post('admin/change-password')

@@ -32,6 +32,13 @@ const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   CLERK_SECRET_KEY: z.string().startsWith('sk_'),
   CLERK_PUBLISHABLE_KEY: z.string().startsWith('pk_'),
+  CLERK_WEBHOOK_SIGNING_SECRET: z
+    .string()
+    .optional()
+    .transform((val) => (val?.trim() ? val.trim() : undefined))
+    .refine((val) => !val || val.startsWith('whsec_'), {
+      message: 'CLERK_WEBHOOK_SIGNING_SECRET must start with whsec_',
+    }),
   PORT: z.coerce.number().default(3000),
   NODE_ENV: z
     .enum(['development', 'test', 'staging', 'production'])
@@ -49,6 +56,13 @@ const envSchema = z.object({
   MQTT_PASSWORD: z.string().optional(),
   MQTT_CLIENT_ID: z.string().default('sagana_backend'),
 
+  // Admin Web & Email (Resend)
+  ADMIN_WEB_URL: z.string().url().default('http://localhost:3001'),
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z
+    .string()
+    .default('Sagana <noreply@sagana.likhainnovations.tech>'),
+
   // Telemetry intervals in ms
   TELEMETRY_HOT_PATH_INTERVAL_MS: z.coerce.number().int().min(0).default(60_000),
   TELEMETRY_COLD_PATH_INTERVAL_MS: z.coerce.number().int().min(0).default(900_000),
@@ -56,3 +70,7 @@ const envSchema = z.object({
 ```
 
 If a required variable is missing or invalid, the server exits immediately at startup with a formatted error.
+
+::: tip Quoting in `.env` files vs Render
+`dotenv` strips surrounding `"` / `'` in local `.env*` files (keep quotes only if a value contains `#`), whereas hosting dashboards like **Render → Environment** store quotes literally—always paste values like `whsec_...` **without quotes** in Render.
+:::

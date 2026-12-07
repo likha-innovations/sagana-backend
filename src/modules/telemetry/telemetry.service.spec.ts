@@ -958,4 +958,70 @@ describe('TelemetryService', () => {
       nowSpy.mockRestore();
     },
   );
+
+  it('saves offline backfill reading with original recordedAt and skips duplicates', async () => {
+    const prisma = (service as any).prisma;
+    const gateway = (service as any).telemetryGateway;
+    prisma.machine.findUnique.mockResolvedValue({
+      id: 'machine_1',
+      removedAt: null,
+      batches: [{ id: 'batch_1' }],
+    });
+    prisma.sensorReading.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'RD_EXISTING' });
+    prisma.sensorReading.create.mockResolvedValue({});
+
+    const epochSec = 1733540400;
+    const payload = Buffer.from(
+      JSON.stringify({
+        offline: true,
+        recordedAt: epochSec,
+        ds18b20: { probe1: 45.2, probe2: 44.1, probe3: 43.0 },
+        scd41: { co2: 680 },
+      }),
+    );
+
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry/backfill',
+      payload,
+    );
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry/backfill',
+      payload,
+    );
+
+    expect(prisma.sensorReading.create).toHaveBeenCalledTimes(1);
+    expect(prisma.sensorReading.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        batchId: 'batch_1',
+        recordedAt: new Date(epochSec * 1000),
+      }),
+    });
+    expect(prisma.machine.update).not.toHaveBeenCalled();
+    expect(gateway.broadcastTelemetry).not.toHaveBeenCalled();
+  });
+
+  it('falls back to current server time when backfill recordedAt is 0', async () => {
+    const prisma = (service as any).prisma;
+    prisma.machine.findUnique.mockResolvedValue({
+      id: 'machine_1',
+      removedAt: null,
+      batches: [{ id: 'batch_1' }],
+    });
+    prisma.sensorReading.findFirst.mockResolvedValue(null);
+    prisma.sensorReading.create.mockResolvedValue({});
+
+    const beforeMs = Date.now();
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry/backfill',
+      Buffer.from(JSON.stringify({ offline: true, recordedAt: 0, o2: 19.2 })),
+    );
+    const afterMs = Date.now();
+
+    const created = prisma.sensorReading.create.mock.calls[0][0].data;
+    expect(created.recordedAt).toBeInstanceOf(Date);
+    expect(created.recordedAt.getTime()).toBeGreaterThanOrEqual(beforeMs);
+    expect(created.recordedAt.getTime()).toBeLessThanOrEqual(afterMs);
+  });
 });
