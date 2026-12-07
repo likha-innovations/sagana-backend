@@ -151,6 +151,56 @@ export class UsersService {
 
     await this.getProfile(userId);
 
+    return this.applyProfileUpdate(userId, data);
+  }
+
+  async updateOperatorProfile(
+    userOrId: string | RequestUser,
+    operatorId: string,
+    data: {
+      firstName?: string;
+      lastName?: string;
+      birthday?: string;
+    },
+  ) {
+    const scope = await resolveUserBarangayScope(
+      this.prisma,
+      userOrId,
+      undefined,
+      { requiredForUser: true },
+    );
+
+    const operator = await this.prisma.user.findFirst({
+      where: {
+        id: operatorId,
+        role: 'operator',
+        ...(scope.isSuperAdmin
+          ? {}
+          : { barangayId: scope.barangayId as string }),
+      },
+      select: { id: true },
+    });
+
+    if (!operator) {
+      throw new NotFoundException('Operator not found in your barangay');
+    }
+
+    this.logger.log(
+      `Updating operator profile for user ${operatorId}`,
+      UsersService.name,
+    );
+
+    return this.applyProfileUpdate(operatorId, data);
+  }
+
+  private async applyProfileUpdate(
+    userId: string,
+    data: {
+      firstName?: string;
+      lastName?: string;
+      birthday?: string;
+    },
+  ) {
     const updateData: {
       firstName?: string;
       lastName?: string;

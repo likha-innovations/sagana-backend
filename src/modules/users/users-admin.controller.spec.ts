@@ -21,7 +21,10 @@ import { UsersService } from './users.service';
 jest.mock('@clerk/backend', () => ({
   verifyToken: jest.fn(),
   createClerkClient: jest.fn(() => ({
-    users: { deleteUser: jest.fn().mockResolvedValue({ deleted: true }) },
+    users: {
+      deleteUser: jest.fn().mockResolvedValue({ deleted: true }),
+      updateUser: jest.fn().mockResolvedValue({}),
+    },
   })),
 }));
 
@@ -172,6 +175,12 @@ describe('Admin authorization', () => {
       expect(prisma.user.findMany).not.toHaveBeenCalled();
 
       await request(app.getHttpServer())
+        .patch('/operators/one')
+        .auth(userId, { type: 'bearer' })
+        .send({ firstName: 'Juan' })
+        .expect(403);
+
+      await request(app.getHttpServer())
         .patch('/operators/one/status')
         .auth(userId, { type: 'bearer' })
         .send({ status: 'suspended' })
@@ -183,6 +192,58 @@ describe('Admin authorization', () => {
         .expect(403);
     },
   );
+
+  it('updates operator profile when requested by admin for same-barangay operator', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/operators/one')
+      .auth('admin', { type: 'bearer' })
+      .send({
+        firstName: 'Juan',
+        lastName: 'Dela Cruz',
+        birthday: '1995-05-05',
+      })
+      .expect(200);
+
+    expect(response.body.data).toMatchObject({
+      id: 'one',
+      firstName: 'Juan',
+      lastName: 'Dela Cruz',
+      fullName: 'Juan Dela Cruz',
+      birthday: '1995-05-05T00:00:00.000Z',
+    });
+    expect(prisma.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'one' },
+        data: {
+          firstName: 'Juan',
+          lastName: 'Dela Cruz',
+          birthday: new Date('1995-05-05'),
+        },
+      }),
+    );
+  });
+
+  it('rejects invalid operator profile payloads with 400', async () => {
+    await request(app.getHttpServer())
+      .patch('/operators/one')
+      .auth('admin', { type: 'bearer' })
+      .send({ firstName: 'A' })
+      .expect(400);
+  });
+
+  it('returns 404 when updating profile of operator from another barangay or missing operator', async () => {
+    await request(app.getHttpServer())
+      .patch('/operators/two')
+      .auth('admin', { type: 'bearer' })
+      .send({ firstName: 'Juan' })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .patch('/operators/missing_op')
+      .auth('admin', { type: 'bearer' })
+      .send({ firstName: 'Juan' })
+      .expect(404);
+  });
 
   it('updates operator status when requested by admin for same-barangay operator', async () => {
     const response = await request(app.getHttpServer())
@@ -239,6 +300,15 @@ describe('Admin authorization', () => {
     await request(app.getHttpServer())
       .get('/operators')
       .auth('invalid', { type: 'bearer' })
+      .expect(401);
+    await request(app.getHttpServer())
+      .patch('/operators/one')
+      .send({ firstName: 'Juan' })
+      .expect(401);
+    await request(app.getHttpServer())
+      .patch('/operators/one')
+      .auth('invalid', { type: 'bearer' })
+      .send({ firstName: 'Juan' })
       .expect(401);
   });
   it('does not expose the old admin-prefixed route', async () => {
