@@ -32,14 +32,14 @@ flowchart TD
 
 ## 🗄️ Database Model (`audit_logs`)
 
-Stored in PostgreSQL via Prisma with `onDelete: SetNull` on `User` and `Barangay` so deleting a user or barangay never erases audit history:
+Stored in PostgreSQL via Prisma **without foreign key constraints** on `actorId` or `barangayId`. Keeping them as plain indexed string columns ensures deleting a user or barangay never fails or erases historical `actorId`/`barangayId` values (queries still enrich active users/barangays and return `null` for deleted ones):
 
 | Field | Type | Attributes | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | `String` | `@id @default(cuid())` | Unique audit log identifier (`audit_log_id`) |
-| `actorId` | `String?` | Foreign Key, Nullable | Clerk User ID of the actor (`onDelete: SetNull`) |
+| `actorId` | `String?` | Indexed, Nullable | Immutable Clerk User ID of the actor (retained if user is deleted) |
 | `actorRole` | `String` | | Role snapshot at the time of action (`operator \| admin \| superadmin`) |
-| `barangayId` | `String?` | Foreign Key, Nullable | Target barangay (`null` for global superadmin actions) |
+| `barangayId` | `String?` | Indexed, Nullable | Target barangay ID (`null` for global superadmin actions; retained if deleted) |
 | `action` | `String` | | Verb-noun action key (e.g. `machine.update`, `batch.create`) |
 | `entityType` | `String` | | Target resource type (`machine \| batch \| user \| barangay \| feedstock`) |
 | `entityId` | `String?` | Nullable | Target record ID |
@@ -49,6 +49,7 @@ Stored in PostgreSQL via Prisma with `onDelete: SetNull` on `User` and `Barangay
 
 ### Indexes
 - `@@index([barangayId, actorRole, createdAt(sort: Desc)])` — Accelerates barangay admin and role-filtered feeds.
+- `@@index([actorId, createdAt(sort: Desc)])` — Accelerates historical lookups by actor ID (including deleted users).
 - `@@index([entityType, entityId, createdAt(sort: Desc)])` — Accelerates per-machine, per-batch, or per-user timelines.
 - `@@index([createdAt(sort: Desc)])` — Accelerates global superadmin chronological pagination.
 
@@ -125,5 +126,5 @@ For background or multi-step flows outside HTTP controllers, inject `AuditLogsSe
 ---
 
 ## 📬 Bruno Collection
-Requests are documented under [bruno/audit-logs/](file:///c:/Users/Denz/Desktop/likha/sagana-backend/bruno/audit-logs/):
+Requests are documented under [bruno/audit-logs/](../../bruno/audit-logs/):
 - `List Audit Logs.bru`

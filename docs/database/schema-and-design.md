@@ -46,8 +46,6 @@ erDiagram
     barangays ||--o{ notifications : "targets"
     machines ||--o{ notifications : "triggers"
     compost_batches ||--o{ notifications : "references"
-    users ||--o{ audit_logs : "performs"
-    barangays ||--o{ audit_logs : "scopes"
 
     barangays {
         string id PK "cuid"
@@ -149,9 +147,9 @@ erDiagram
 
     audit_logs {
         string id PK "cuid"
-        string actorId FK "Nullable (SetNull)"
+        string actorId "Immutable actor ID (no FK)"
         string actorRole "operator | admin | superadmin"
-        string barangayId FK "Nullable (SetNull)"
+        string barangayId "Immutable barangay ID (no FK)"
         string action "e.g. machine.update"
         string entityType "machine | batch | user | barangay"
         string entityId "Nullable"
