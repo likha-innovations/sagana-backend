@@ -3,6 +3,7 @@ import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { BarangaysService } from './barangays.service';
 import { Public } from '../../core/decorators/public.decorator';
 import { AdminOnly } from '../../core/decorators/admin-only.decorator';
+import { Audit } from '../../core/decorators/audit.decorator';
 import { CurrentUser } from '../../core/decorators/current-user.decorator';
 import type { RequestUser } from '../../core/types/auth.types';
 import {
@@ -110,6 +111,11 @@ export class BarangaysController {
 
   @AdminOnly()
   @Post('code/rotate')
+  @Audit({
+    action: 'barangay.code_rotate',
+    entityType: 'barangay',
+    description: 'Rotated barangay registration code',
+  })
   @ApiBearerAuth()
   @ApiQuery({
     name: 'barangayId',

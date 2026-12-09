@@ -2,6 +2,7 @@ import { Controller, Get, Patch, Post, Body, UseGuards } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { UsersService } from './users.service';
 import { CurrentUserId } from '../../core/decorators/current-user.decorator';
+import { Audit } from '../../core/decorators/audit.decorator';
 import { OperatorOnly } from '../../core/decorators/operator-only.decorator';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import {
@@ -91,6 +92,11 @@ export class UsersOperatorController {
 
   @OperatorOnly()
   @Post('me/barangay-code')
+  @Audit({
+    action: 'operator.barangay_assign',
+    entityType: 'barangay',
+    description: 'Assigned operator to barangay',
+  })
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({

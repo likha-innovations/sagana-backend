@@ -634,6 +634,7 @@ describe('UsersService', () => {
         });
         expect(res).toEqual({
           id: 'user_admin_1',
+          barangayId: null,
           deleted: true,
           deletedOperatorIds: [],
         });
@@ -684,6 +685,7 @@ describe('UsersService', () => {
         });
         expect(res).toEqual({
           id: 'user_admin_1',
+          barangayId: null,
           deleted: true,
           deletedOperatorIds: [],
         });
@@ -746,6 +748,7 @@ describe('UsersService', () => {
         });
         expect(res).toEqual({
           id: 'user_admin_1',
+          barangayId: 'brgy_176',
           deleted: true,
           deletedOperatorIds: ['user_op_1', 'user_op_2'],
         });
@@ -789,6 +792,7 @@ describe('UsersService', () => {
         expect(deleteUser).toHaveBeenCalledWith('user_admin_1');
         expect(res).toEqual({
           id: 'user_admin_1',
+          barangayId: 'brgy_176',
           deleted: true,
           deletedOperatorIds: [],
         });
@@ -830,6 +834,7 @@ describe('UsersService', () => {
         });
         expect(res).toEqual({
           id: 'user_admin_1',
+          barangayId: 'brgy_176',
           deleted: true,
           deletedOperatorIds: ['user_op_stale'],
         });
