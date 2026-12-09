@@ -29,7 +29,7 @@ const EVENT_TOPIC_REGEX = /^sagana\/devices\/([^/]+)\/events$/;
 const MIN_VALID_BACKFILL_MS = Date.UTC(2023, 10, 14); // 2023-11-14 UTC
 const MAX_FUTURE_SKEW_MS = 5 * 60_000;
 
-const DEFAULT_HOT_PATH_INTERVAL_MS = 60_000;
+const DEFAULT_HOT_PATH_INTERVAL_MS = 5_000;
 const DEFAULT_COLD_PATH_INTERVAL_MS = 900_000;
 
 @Injectable()
@@ -592,7 +592,7 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
                   ...prevAutomation,
                   aeration_remaining_ms: Math.round(durationMinutes * 60_000),
                 },
-              } as Prisma.InputJsonValue,
+              },
             },
           });
         }

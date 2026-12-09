@@ -40,7 +40,7 @@ const envSchema = z.object({
     .number()
     .int()
     .min(0)
-    .default(60_000),
+    .default(5_000),
   TELEMETRY_COLD_PATH_INTERVAL_MS: z.coerce
     .number()
     .int()

@@ -207,7 +207,7 @@ describe('TelemetryService', () => {
     });
   });
 
-  it('should throttle hot path (1 min) and cold path (15 min) telemetry intervals', async () => {
+  it('should throttle hot path (5s) and cold path (15 min) telemetry intervals', async () => {
     const prisma = (service as any).prisma;
     prisma.machine.findUnique.mockResolvedValue({
       id: 'machine_1',
@@ -229,8 +229,8 @@ describe('TelemetryService', () => {
     expect(gateway.broadcastTelemetry).toHaveBeenCalledTimes(1);
     expect(prisma.sensorReading.create).toHaveBeenCalledTimes(1);
 
-    // t = 30s: neither hot path (60s) nor cold path (900s) should run
-    nowSpy.mockReturnValue(t0 + 30_000);
+    // t = 2s: neither hot path (5s) nor cold path (900s) should run
+    nowSpy.mockReturnValue(t0 + 2_000);
     await service.handleIncomingMqttMessage(
       'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry',
       payload,
@@ -238,8 +238,8 @@ describe('TelemetryService', () => {
     expect(gateway.broadcastTelemetry).toHaveBeenCalledTimes(1);
     expect(prisma.sensorReading.create).toHaveBeenCalledTimes(1);
 
-    // t = 60s: hot path runs, cold path skipped
-    nowSpy.mockReturnValue(t0 + 60_000);
+    // t = 5s: hot path runs, cold path skipped
+    nowSpy.mockReturnValue(t0 + 5_000);
     await service.handleIncomingMqttMessage(
       'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry',
       payload,
