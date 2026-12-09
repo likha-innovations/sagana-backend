@@ -596,6 +596,63 @@ describe('UsersService', () => {
       expect(res.status).toBe('suspended');
     });
 
+    it('changeAdminPassword activates pending admin without currentPassword', async () => {
+      const verifyPassword = jest.fn();
+      const getUser = jest.fn().mockResolvedValue({
+        publicMetadata: {
+          role: 'admin',
+          barangayId: 'b1',
+          status: 'pending',
+        },
+      });
+      const updateUser = jest.fn().mockResolvedValue({});
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { verifyPassword, getUser, updateUser },
+      } as never);
+      prismaService.user.findUnique.mockResolvedValue({ status: 'pending' });
+      prismaService.user.update.mockResolvedValue({
+        id: 'clerk_admin_1',
+        role: 'admin',
+        barangayId: 'b1',
+        status: 'active',
+      });
+
+      const res = await service.changeAdminPassword(
+        {
+          id: 'clerk_admin_1',
+          role: 'admin',
+          barangayId: 'b1',
+          status: 'pending',
+        },
+        undefined,
+        'NewStrongPass123!',
+      );
+
+      expect(verifyPassword).not.toHaveBeenCalled();
+      expect(updateUser).toHaveBeenCalledWith('clerk_admin_1', {
+        password: 'NewStrongPass123!',
+        publicMetadata: { role: 'admin', barangayId: 'b1', status: 'active' },
+      });
+      expect(res.status).toBe('active');
+    });
+
+    it('changeAdminPassword requires currentPassword for non-pending admin', async () => {
+      prismaService.user.findUnique.mockResolvedValue({ status: 'active' });
+
+      await expect(
+        service.changeAdminPassword(
+          {
+            id: 'clerk_admin_1',
+            role: 'admin',
+            barangayId: 'b1',
+            status: 'active',
+          },
+          undefined,
+          'NewStrongPass123!',
+        ),
+      ).rejects.toThrow('Current password is required');
+    });
+
     it('getOperators allows superadmin global or filtered access', async () => {
       prismaService.user.findMany.mockResolvedValue([]);
       await service.getOperators({

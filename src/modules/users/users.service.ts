@@ -621,7 +621,7 @@ export class UsersService {
 
   async changeAdminPassword(
     user: RequestUser | string,
-    currentPassword: string,
+    currentPassword: string | undefined,
     newPassword: string,
   ) {
     const userId = typeof user === 'string' ? user : user.id;
@@ -638,29 +638,38 @@ export class UsersService {
     });
     const isPending = existing?.status === 'pending';
 
+    if (!isPending && !currentPassword) {
+      throw new BadRequestException('Current password is required');
+    }
+
     let clerkUser: Awaited<ReturnType<typeof clerk.users.getUser>> | null =
       null;
-    try {
-      await clerk.users.verifyPassword({ userId, password: currentPassword });
-    } catch {
-      // Recovery path: Clerk activation already succeeded on an earlier attempt, but local row is still pending
-      if (isPending) {
-        clerkUser = await clerk.users.getUser(userId);
-        if (clerkUser.publicMetadata?.status === 'active') {
-          try {
-            await clerk.users.verifyPassword({ userId, password: newPassword });
-            const reconciled = await this.prisma.user.update({
-              where: { id: userId },
-              data: { status: 'active' },
-              include: { barangay: barangayProfile },
-            });
-            return presentUser(reconciled);
-          } catch {
-            // Fall through to incorrect password error
+    if (currentPassword) {
+      try {
+        await clerk.users.verifyPassword({ userId, password: currentPassword });
+      } catch {
+        // Recovery path: Clerk activation already succeeded on an earlier attempt, but local row is still pending
+        if (isPending) {
+          clerkUser = await clerk.users.getUser(userId);
+          if (clerkUser.publicMetadata?.status === 'active') {
+            try {
+              await clerk.users.verifyPassword({
+                userId,
+                password: newPassword,
+              });
+              const reconciled = await this.prisma.user.update({
+                where: { id: userId },
+                data: { status: 'active' },
+                include: { barangay: barangayProfile },
+              });
+              return presentUser(reconciled);
+            } catch {
+              // Fall through to incorrect password error
+            }
           }
         }
+        throw new BadRequestException('Current password is incorrect');
       }
-      throw new BadRequestException('Current password is incorrect');
     }
 
     try {
