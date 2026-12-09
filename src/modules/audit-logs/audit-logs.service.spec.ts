@@ -12,15 +12,27 @@ describe('AuditLogsService', () => {
       findMany: jest.Mock;
       count: jest.Mock;
     };
+    user: {
+      findMany: jest.Mock;
+    };
+    barangay: {
+      findMany: jest.Mock;
+    };
   };
   let logger: { warn: jest.Mock };
 
   beforeEach(async () => {
     prisma = {
       auditLog: {
-        create: jest.fn().mockResolvedValue({ id: 'AL123456' }),
+        create: jest.fn().mockResolvedValue({ id: 'al_123' }),
         findMany: jest.fn().mockResolvedValue([]),
         count: jest.fn().mockResolvedValue(0),
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      barangay: {
+        findMany: jest.fn().mockResolvedValue([]),
       },
     };
     logger = { warn: jest.fn() };
@@ -176,6 +188,76 @@ describe('AuditLogsService', () => {
           },
         }),
       );
+    });
+
+    it('enriches active actors/barangays and preserves actorId when user is deleted', async () => {
+      prisma.auditLog.findMany.mockResolvedValue([
+        {
+          id: 'al_1',
+          actorId: 'user_deleted',
+          actorRole: 'operator',
+          barangayId: 'brgy_1',
+          action: 'batch.create',
+          entityType: 'batch',
+          entityId: 'CB1',
+          description: 'Created compost batch',
+        },
+        {
+          id: 'al_2',
+          actorId: 'user_active',
+          actorRole: 'admin',
+          barangayId: 'brgy_1',
+          action: 'machine.update',
+          entityType: 'machine',
+          entityId: 'M1',
+          description: 'Updated machine settings or automation',
+        },
+      ]);
+      prisma.auditLog.count.mockResolvedValue(2);
+      prisma.user.findMany.mockResolvedValue([
+        {
+          id: 'user_active',
+          firstName: 'Maria',
+          lastName: 'Santos',
+          email: 'maria@example.com',
+          role: 'admin',
+        },
+      ]);
+      prisma.barangay.findMany.mockResolvedValue([
+        { id: 'brgy_1', name: 'Barangay 1' },
+      ]);
+
+      const result = await service.findAll(adminUser, {
+        actorId: 'user_deleted',
+        limit: 50,
+        offset: 0,
+      });
+
+      expect(prisma.auditLog.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ actorId: 'user_deleted' }),
+        }),
+      );
+      expect(result.items).toEqual([
+        expect.objectContaining({
+          id: 'al_1',
+          actorId: 'user_deleted',
+          actor: null,
+          barangay: { id: 'brgy_1', name: 'Barangay 1' },
+        }),
+        expect.objectContaining({
+          id: 'al_2',
+          actorId: 'user_active',
+          actor: {
+            id: 'user_active',
+            firstName: 'Maria',
+            lastName: 'Santos',
+            email: 'maria@example.com',
+            role: 'admin',
+          },
+          barangay: { id: 'brgy_1', name: 'Barangay 1' },
+        }),
+      ]);
     });
   });
 });

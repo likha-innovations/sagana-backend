@@ -16,7 +16,6 @@ model Barangay {
   users         User[]
   machines      Machine[]
   notifications Notification[]
-  auditLogs     AuditLog[]
 
   @@map("barangays")
 }
@@ -33,8 +32,7 @@ model User {
   verificationStatus String @default("unverified") @map("verification_status")
   createdAt  DateTime  @default(now()) @map("created_at")
 
-  barangay  Barangay?  @relation(fields: [barangayId], references: [id])
-  auditLogs AuditLog[]
+  barangay Barangay? @relation(fields: [barangayId], references: [id])
 
   @@map("users")
 }
@@ -176,10 +174,8 @@ model AuditLog {
   details     Json?    @map("details")
   createdAt   DateTime @default(now()) @map("created_at")
 
-  actor    User?     @relation(fields: [actorId], references: [id], onDelete: SetNull)
-  barangay Barangay? @relation(fields: [barangayId], references: [id], onDelete: SetNull)
-
   @@index([barangayId, actorRole, createdAt(sort: Desc)])
+  @@index([actorId, createdAt(sort: Desc)])
   @@index([entityType, entityId, createdAt(sort: Desc)])
   @@index([createdAt(sort: Desc)])
   @@map("audit_logs")

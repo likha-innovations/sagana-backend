@@ -91,14 +91,35 @@ export class AuditLogsService {
       };
     }
 
-    const [items, total] = await Promise.all([
+    const [rows, total] = await Promise.all([
       this.prisma.auditLog.findMany({
         where,
         orderBy: { createdAt: 'desc' },
         skip: query.offset,
         take: query.limit,
-        include: {
-          actor: {
+      }),
+      this.prisma.auditLog.count({ where }),
+    ]);
+
+    const actorIds = [
+      ...new Set(
+        rows
+          .map((row) => row.actorId)
+          .filter((id): id is string => typeof id === 'string'),
+      ),
+    ];
+    const barangayIds = [
+      ...new Set(
+        rows
+          .map((row) => row.barangayId)
+          .filter((id): id is string => typeof id === 'string'),
+      ),
+    ];
+
+    const [actors, barangays] = await Promise.all([
+      actorIds.length > 0
+        ? this.prisma.user.findMany({
+            where: { id: { in: actorIds } },
             select: {
               id: true,
               firstName: true,
@@ -106,17 +127,31 @@ export class AuditLogsService {
               email: true,
               role: true,
             },
-          },
-          barangay: {
+          })
+        : Promise.resolve([]),
+      barangayIds.length > 0
+        ? this.prisma.barangay.findMany({
+            where: { id: { in: barangayIds } },
             select: {
               id: true,
               name: true,
             },
-          },
-        },
-      }),
-      this.prisma.auditLog.count({ where }),
+          })
+        : Promise.resolve([]),
     ]);
+
+    const actorMap = new Map(actors.map((actor) => [actor.id, actor] as const));
+    const barangayMap = new Map(
+      barangays.map((barangay) => [barangay.id, barangay] as const),
+    );
+
+    const items = rows.map((row) => ({
+      ...row,
+      actor: row.actorId ? (actorMap.get(row.actorId) ?? null) : null,
+      barangay: row.barangayId
+        ? (barangayMap.get(row.barangayId) ?? null)
+        : null,
+    }));
 
     return {
       items,
