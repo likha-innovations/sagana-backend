@@ -46,6 +46,8 @@ erDiagram
     barangays ||--o{ notifications : "targets"
     machines ||--o{ notifications : "triggers"
     compost_batches ||--o{ notifications : "references"
+    users ||--o{ audit_logs : "performs"
+    barangays ||--o{ audit_logs : "scopes"
 
     barangays {
         string id PK "cuid"
@@ -142,6 +144,19 @@ erDiagram
         json metadata "Structured payload"
         boolean isRead "Read status flag"
         datetime readAt "Timestamp of acknowledgement"
+        datetime createdAt
+    }
+
+    audit_logs {
+        string id PK "cuid"
+        string actorId FK "Nullable (SetNull)"
+        string actorRole "operator | admin | superadmin"
+        string barangayId FK "Nullable (SetNull)"
+        string action "e.g. machine.update"
+        string entityType "machine | batch | user | barangay"
+        string entityId "Nullable"
+        string description "Human-readable summary"
+        json details "Optional sanitized payload"
         datetime createdAt
     }
 ```

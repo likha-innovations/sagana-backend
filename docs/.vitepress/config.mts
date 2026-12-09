@@ -62,6 +62,7 @@ export default withMermaid(
             { text: 'Feedstocks Module', link: '/modules/feedstocks' },
             { text: 'Barangays Module', link: '/modules/barangays' },
             { text: 'In-App Notifications', link: '/modules/notifications' },
+            { text: 'Audit Logs', link: '/modules/audit-logs' },
             {
               text: 'Telemetry & IoT (HiveMQ MQTT)',
               link: '/modules/telemetry',
