@@ -16,6 +16,7 @@ model Barangay {
   users         User[]
   machines      Machine[]
   notifications Notification[]
+  auditLogs     AuditLog[]
 
   @@map("barangays")
 }
@@ -32,7 +33,8 @@ model User {
   verificationStatus String @default("unverified") @map("verification_status")
   createdAt  DateTime  @default(now()) @map("created_at")
 
-  barangay Barangay? @relation(fields: [barangayId], references: [id])
+  barangay  Barangay?  @relation(fields: [barangayId], references: [id])
+  auditLogs AuditLog[]
 
   @@map("users")
 }
@@ -160,4 +162,25 @@ model Notification {
   @@index([machineId, createdAt])
   @@index([machineId, type, createdAt])
   @@map("notifications")
+}
+
+model AuditLog {
+  id          String   @id @default(cuid()) @map("audit_log_id")
+  actorId     String?  @map("actor_id")
+  actorRole   String   @map("actor_role")
+  barangayId  String?  @map("barangay_id")
+  action      String   @map("action")
+  entityType  String   @map("entity_type")
+  entityId    String?  @map("entity_id")
+  description String   @map("description")
+  details     Json?    @map("details")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  actor    User?     @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  barangay Barangay? @relation(fields: [barangayId], references: [id], onDelete: SetNull)
+
+  @@index([barangayId, actorRole, createdAt(sort: Desc)])
+  @@index([entityType, entityId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@map("audit_logs")
 }
