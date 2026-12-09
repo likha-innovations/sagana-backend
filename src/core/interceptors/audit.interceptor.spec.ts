@@ -2,6 +2,7 @@ import { CallHandler, ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { lastValueFrom, of } from 'rxjs';
 import { AuditInterceptor } from './audit.interceptor';
+import { TransformResponseInterceptor } from './transform-response.interceptor';
 import type { AuditMetadata } from '../decorators/audit.decorator';
 import type { AuditLogsService } from '../../modules/audit-logs/audit-logs.service';
 
@@ -93,7 +94,53 @@ describe('AuditInterceptor', () => {
     });
   });
 
-  it('resolves barangayId and entityId for barangay entityType from data.id and query.barangayId', async () => {
+  it('unwraps TransformResponseInterceptor envelope in combined interceptor chain', async () => {
+    const meta: AuditMetadata = {
+      action: 'admin.create',
+      entityType: 'user',
+      description: 'Created barangay admin',
+      includeBody: true,
+    };
+    reflector.getAllAndOverride.mockReturnValue(meta);
+
+    const context = createHttpContext({
+      user: {
+        id: 'super_1',
+        role: 'superadmin',
+        barangayId: null,
+        status: 'active',
+      },
+      params: {},
+      query: {},
+      body: {
+        email: 'admin@example.com',
+        barangayId: 'brgy_99',
+      },
+    });
+
+    const transformInterceptor = new TransformResponseInterceptor();
+    const wrappedNext: CallHandler = {
+      handle: () =>
+        transformInterceptor.intercept(context, {
+          handle: () =>
+            of({
+              user: { id: 'user_wrapped_1' },
+              barangayId: 'brgy_99',
+            }),
+        }),
+    };
+
+    await lastValueFrom(interceptor.intercept(context, wrappedNext));
+
+    expect(auditLogsService.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entityId: 'user_wrapped_1',
+        barangayId: 'brgy_99',
+      }),
+    );
+  });
+
+  it('resolves barangayId from handler result for barangay actions and ignores arbitrary query.barangayId', async () => {
     const assignMeta: AuditMetadata = {
       action: 'operator.barangay_assign',
       entityType: 'barangay',
@@ -109,7 +156,7 @@ describe('AuditInterceptor', () => {
         status: 'active',
       },
       params: {},
-      query: {},
+      query: { barangayId: 'spoofed_brgy' },
       body: { code: 'ABC123' },
     });
     await lastValueFrom(
@@ -141,12 +188,12 @@ describe('AuditInterceptor', () => {
         status: 'active',
       },
       params: {},
-      query: { barangayId: 'brgy_200' },
+      query: { barangayId: 'spoofed_brgy' },
       body: {},
     });
     await lastValueFrom(
       interceptor.intercept(rotateCtx, {
-        handle: () => of({ code: 'NEW999' }),
+        handle: () => of({ barangayId: 'brgy_200', code: 'NEW999' }),
       }),
     );
 

@@ -272,7 +272,7 @@ export class UsersService {
           ? {}
           : { barangayId: scope.barangayId as string }),
       },
-      select: { id: true },
+      select: { id: true, barangayId: true },
     });
 
     if (!operator) {
@@ -291,7 +291,11 @@ export class UsersService {
       },
     });
 
-    return { id: operatorId, deleted: true };
+    return {
+      id: operatorId,
+      barangayId: operator.barangayId,
+      deleted: true,
+    };
   }
 
   async assignBarangay(userId: string, input: unknown) {

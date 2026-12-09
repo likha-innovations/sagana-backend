@@ -905,7 +905,10 @@ describe('UsersService', () => {
         users: { deleteUser },
       } as never);
 
-      prismaService.user.findFirst.mockResolvedValue({ id: 'user_op_1' });
+      prismaService.user.findFirst.mockResolvedValue({
+        id: 'user_op_1',
+        barangayId: 'brgy_176',
+      });
       prismaService.user.deleteMany.mockResolvedValue({ count: 1 });
 
       try {
@@ -924,7 +927,7 @@ describe('UsersService', () => {
             role: 'operator',
             barangayId: 'brgy_176',
           },
-          select: { id: true },
+          select: { id: true, barangayId: true },
         });
         expect(deleteUser).toHaveBeenCalledWith('user_op_1');
         expect(prismaService.user.deleteMany).toHaveBeenCalledWith({
@@ -934,7 +937,11 @@ describe('UsersService', () => {
             barangayId: 'brgy_176',
           },
         });
-        expect(res).toEqual({ id: 'user_op_1', deleted: true });
+        expect(res).toEqual({
+          id: 'user_op_1',
+          barangayId: 'brgy_176',
+          deleted: true,
+        });
       } finally {
         if (prevSecret === undefined) {
           delete process.env.CLERK_SECRET_KEY;
@@ -963,7 +970,10 @@ describe('UsersService', () => {
     it('allows superadmin to delete operator across barangays', async () => {
       const prevSecret = process.env.CLERK_SECRET_KEY;
       delete process.env.CLERK_SECRET_KEY;
-      prismaService.user.findFirst.mockResolvedValue({ id: 'user_op_2' });
+      prismaService.user.findFirst.mockResolvedValue({
+        id: 'user_op_2',
+        barangayId: 'brgy_2',
+      });
       prismaService.user.deleteMany.mockResolvedValue({ count: 1 });
 
       try {
@@ -978,12 +988,16 @@ describe('UsersService', () => {
         );
         expect(prismaService.user.findFirst).toHaveBeenCalledWith({
           where: { id: 'user_op_2', role: 'operator' },
-          select: { id: true },
+          select: { id: true, barangayId: true },
         });
         expect(prismaService.user.deleteMany).toHaveBeenCalledWith({
           where: { id: 'user_op_2', role: 'operator' },
         });
-        expect(res).toEqual({ id: 'user_op_2', deleted: true });
+        expect(res).toEqual({
+          id: 'user_op_2',
+          barangayId: 'brgy_2',
+          deleted: true,
+        });
       } finally {
         if (prevSecret !== undefined) {
           process.env.CLERK_SECRET_KEY = prevSecret;
@@ -999,7 +1013,10 @@ describe('UsersService', () => {
         users: { deleteUser },
       } as never);
 
-      prismaService.user.findFirst.mockResolvedValue({ id: 'user_op_1' });
+      prismaService.user.findFirst.mockResolvedValue({
+        id: 'user_op_1',
+        barangayId: 'brgy_176',
+      });
       prismaService.user.deleteMany.mockResolvedValue({ count: 1 });
 
       try {
@@ -1019,7 +1036,11 @@ describe('UsersService', () => {
             barangayId: 'brgy_176',
           },
         });
-        expect(res).toEqual({ id: 'user_op_1', deleted: true });
+        expect(res).toEqual({
+          id: 'user_op_1',
+          barangayId: 'brgy_176',
+          deleted: true,
+        });
       } finally {
         if (prevSecret === undefined) {
           delete process.env.CLERK_SECRET_KEY;

@@ -222,7 +222,11 @@ describe('Admin authorization', () => {
       .auth('admin', { type: 'bearer' })
       .expect(200);
 
-    expect(response.body.data).toEqual({ id: 'one', deleted: true });
+    expect(response.body.data).toEqual({
+      id: 'one',
+      barangayId: 'b1',
+      deleted: true,
+    });
     expect(prisma.user.deleteMany).toHaveBeenCalledWith({
       where: { id: 'one', role: 'operator', barangayId: 'b1' },
     });

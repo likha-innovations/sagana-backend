@@ -63,7 +63,9 @@ export class AuditInterceptor implements NestInterceptor {
       tap((response: unknown) => {
         if (!req.user) return;
 
-        const data = asRecord(response);
+        const raw = asRecord(response);
+        const wrapped = raw && 'success' in raw ? asRecord(raw.data) : null;
+        const data = wrapped ?? raw;
         const body = asRecord(req.body);
         const machine = asRecord(data?.machine);
         const user = asRecord(data?.user);
@@ -73,7 +75,6 @@ export class AuditInterceptor implements NestInterceptor {
           asString(machine?.barangayId) ??
           (meta.entityType === 'barangay' ? asString(data?.id) : null) ??
           asString(body?.barangayId) ??
-          asString(req.query?.barangayId) ??
           req.user.barangayId ??
           null;
 

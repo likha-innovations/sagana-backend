@@ -84,7 +84,7 @@ export class BarangaysService {
           where: { id, OR: [{ code: null }, { code: { not: code } }] },
           data: { code },
         });
-        if (result.count) return { code };
+        if (result.count) return { barangayId: id, code };
       } catch (error: unknown) {
         if (!isUniqueConstraintError(error)) throw error;
       }
