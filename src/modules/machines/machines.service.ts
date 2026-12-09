@@ -677,13 +677,17 @@ export class MachinesService {
       (blowerMeta?.until as string) ||
       (blowerRunning ? '10 min' : '5 min');
 
+    const lastSeenMs = machine.lastSeen
+      ? new Date(machine.lastSeen).getTime()
+      : 0;
+    const telemetryMs = latestTelemetry?.recordedAt
+      ? new Date(latestTelemetry.recordedAt).getTime()
+      : 0;
+    const baseTimestampMs = Math.max(lastSeenMs, telemetryMs) || Date.now();
+
     const targetEndTime =
       remainingMs !== null && remainingMs > 0
-        ? new Date(
-            (latestTelemetry?.recordedAt
-              ? new Date(latestTelemetry.recordedAt).getTime()
-              : Date.now()) + remainingMs,
-          ).toISOString()
+        ? new Date(baseTimestampMs + remainingMs).toISOString()
         : null;
 
     const sprinklerUntil =

@@ -560,6 +560,43 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
           }
         }
 
+        if (type === 'blower_on' || type === 'blower_off') {
+          const prevLive =
+            (machine.liveState as Record<string, unknown> | null) ?? {};
+          const prevActuators =
+            (prevLive.actuators as Record<string, unknown> | null) ?? {};
+          const prevAutomation =
+            (prevLive.automation as Record<string, unknown> | null) ?? {};
+          const nextBlowerOn = type === 'blower_on';
+          const durationMinutes =
+            typeof metaObj.durationMinutes === 'number' &&
+            Number.isFinite(metaObj.durationMinutes) &&
+            metaObj.durationMinutes > 0
+              ? metaObj.durationMinutes
+              : nextBlowerOn
+                ? 10
+                : 5;
+
+          await this.prisma.machine.update({
+            where: { macAddress },
+            data: {
+              lastSeen: new Date(),
+              liveState: {
+                ...prevLive,
+                actuators: {
+                  ...prevActuators,
+                  blower_running: nextBlowerOn,
+                  blower_speed_percent: nextBlowerOn ? 100 : 0,
+                },
+                automation: {
+                  ...prevAutomation,
+                  aeration_remaining_ms: Math.round(durationMinutes * 60_000),
+                },
+              } as Prisma.InputJsonValue,
+            },
+          });
+        }
+
         this.logger.log(
           `⚡ [Automation Event] MAC=${macAddress} (machineId=${machine.id}): ${type} - ${message}`,
           TelemetryService.name,
