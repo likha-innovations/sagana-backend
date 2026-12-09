@@ -22,6 +22,7 @@ import { CurrentUser } from '../../core/decorators/current-user.decorator';
 import type { RequestUser } from '../../core/types/auth.types';
 import { UsersService } from './users.service';
 import { UpdateOperatorStatusDto } from './dto/update-operator-status.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import {
   ApiErrorExample,
@@ -70,6 +71,61 @@ export class UsersAdminController {
     @Query('barangayId') barangayId?: string,
   ) {
     return this.usersService.getOperators(user, barangayId);
+  }
+
+  @AdminOnly()
+  @Patch('operators/:id')
+  @ApiOperation({
+    summary: '[Admin] Update operator profile',
+    description:
+      'Updates an operator’s firstName, lastName, and birthday in the admin’s assigned barangay and syncs name changes to Clerk.',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'Operator Clerk User ID',
+    example: 'user_123',
+  })
+  @ApiBody({
+    type: UpdateProfileDto,
+    examples: {
+      update: {
+        value: {
+          firstName: 'Juan',
+          lastName: 'Dela Cruz',
+          birthday: '1995-05-05',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Operator profile updated successfully.',
+    content: {
+      'application/json': { example: successExample(profileExample) },
+    },
+  })
+  @ApiErrorExample(400, 'Validation failed.', 'Validation failed')
+  @ApiErrorExample(
+    401,
+    'Authentication required.',
+    'Authentication token missing',
+  )
+  @ApiErrorExample(
+    403,
+    'Admin access and barangay assignment required.',
+    'Admin access required',
+  )
+  @ApiErrorExample(
+    404,
+    'Operator not found in your barangay.',
+    'Operator not found in your barangay',
+  )
+  updateOperatorProfile(
+    @CurrentUser() user: RequestUser,
+    @Param('id') operatorId: string,
+    @Body() body: UpdateProfileDto,
+  ) {
+    return this.usersService.updateOperatorProfile(user, operatorId, body);
   }
 
   @AdminOnly()

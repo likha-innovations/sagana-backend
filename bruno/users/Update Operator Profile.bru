@@ -1,0 +1,27 @@
+meta {
+  name: Update Operator Profile
+  type: http
+  seq: 7
+}
+
+patch {
+  url: {{baseUrl}}/operators/:id
+  body: json
+  auth: bearer
+}
+
+params:path {
+  id: user_123
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "firstName": "Juan",
+    "lastName": "Dela Cruz",
+    "birthday": "1995-05-05"
+  }
+}

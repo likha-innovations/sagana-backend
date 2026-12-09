@@ -79,6 +79,7 @@ describe('Swagger documentation', () => {
       ['delete', '/machines/{id}', 'Machines', 'Shared'],
       ['post', '/machines/register', 'Machines', 'Shared'],
       ['get', '/operators', 'Users', 'Admin'],
+      ['patch', '/operators/{id}', 'Users', 'Admin'],
       ['patch', '/operators/{id}/status', 'Users', 'Admin'],
       ['delete', '/operators/{id}', 'Users', 'Admin'],
       ['get', '/batches', 'Batches', 'Shared'],
