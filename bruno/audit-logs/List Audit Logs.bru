@@ -1,0 +1,27 @@
+meta {
+  name: List Audit Logs
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/audit-logs
+  body: none
+  auth: bearer
+}
+
+params:query {
+  ~barangayId: brgy_176
+  ~actorRole: operator
+  ~actorId: user_123
+  ~action: machine.update
+  ~entityType: machine
+  ~from: 2026-12-01T00:00:00.000Z
+  ~to: 2026-12-31T23:59:59.999Z
+  ~limit: 50
+  ~offset: 0
+}
+
+auth:bearer {
+  token: {{token}}
+}
