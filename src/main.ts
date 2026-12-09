@@ -31,6 +31,7 @@ async function bootstrap() {
     .addTag('Batches')
     .addTag('Feedstocks')
     .addTag('Telemetry')
+    .addTag('Audit Logs')
     .addBearerAuth()
     .build();
   const document = cleanupOpenApiDoc(SwaggerModule.createDocument(app, config));
