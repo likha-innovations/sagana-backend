@@ -173,7 +173,7 @@ export class UsersAdminController {
   @ApiOperation({
     summary: '[Admin] Change password and activate pending admin account',
     description:
-      'Verifies currentPassword in Clerk, sets newPassword, and flips admin status from pending to active.',
+      'Sets newPassword in Clerk and flips admin status from pending to active. currentPassword is optional for pending first-login activation and required for active admins.',
   })
   @ApiBody({ type: ChangePasswordDto })
   @ApiResponse({
