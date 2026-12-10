@@ -13,6 +13,7 @@ describe('MachinesService', () => {
     machine: { findFirst: jest.Mock; update: jest.Mock };
     compostBatch: { findFirst: jest.Mock };
     sensorReading: { findFirst: jest.Mock };
+    notification: { findFirst: jest.Mock };
   };
   let logger: { log: jest.Mock; warn: jest.Mock; error: jest.Mock };
   let mqttService: { publish: jest.Mock };
@@ -40,6 +41,7 @@ describe('MachinesService', () => {
       },
       compostBatch: { findFirst: jest.fn().mockResolvedValue(null) },
       sensorReading: { findFirst: jest.fn().mockResolvedValue(null) },
+      notification: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
     mqttService = { publish: jest.fn().mockResolvedValue(undefined) };
@@ -110,6 +112,43 @@ describe('MachinesService', () => {
       );
       expect(prisma.machine.update).not.toHaveBeenCalled();
       expect(mqttService.publish).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getOverview', () => {
+    it('anchors aeration targetEndTime to aerationUpdatedAt rather than later lastSeen updates', async () => {
+      const aerationAt = '2026-12-10T08:00:00.000Z';
+      prisma.machine.findFirst.mockResolvedValueOnce({
+        id: 'M123456',
+        barangayId: 'brgy_1',
+        macAddress: 'AA:BB:CC:DD:EE:FF',
+        name: 'Composter 1',
+        removedAt: null,
+        lastSeen: new Date('2026-12-10T08:30:00.000Z'),
+        configuration: {},
+        liveState: {
+          aerationUpdatedAt: aerationAt,
+          updatedAt: '2026-12-10T08:15:00.000Z',
+          doors: { top_lid_closed: true, middle_door_closed: false },
+          actuators: { blower_running: true, blower_speed_percent: 100 },
+          automation: { aeration_remaining_ms: 300_000 },
+        },
+      });
+
+      const overview = await service.getOverview('user_1', 'M123456');
+
+      expect(overview.doors).toEqual({
+        topLidClosed: true,
+        middleDoorClosed: false,
+      });
+      expect(overview.automations[0]).toEqual(
+        expect.objectContaining({
+          kind: 'aeration',
+          enabled: true,
+          remainingMs: 300_000,
+          targetEndTime: '2026-12-10T08:05:00.000Z',
+        }),
+      );
     });
   });
 });

@@ -584,6 +584,10 @@ export class MachinesService {
       (liveStatePayload?.actuators as Record<string, unknown> | null) ??
       (telemetryPayload?.actuators as Record<string, unknown> | null) ??
       null;
+    const doors =
+      (liveStatePayload?.doors as Record<string, unknown> | null) ??
+      (telemetryPayload?.doors as Record<string, unknown> | null) ??
+      null;
 
     const blowerRunning = Boolean(
       actuators?.blower_running ||
@@ -673,13 +677,29 @@ export class MachinesService {
       (blowerMeta?.until as string) ||
       (blowerRunning ? '10 min' : '5 min');
 
+    const aerationUpdatedAtMs =
+      typeof liveStatePayload?.aerationUpdatedAt === 'string'
+        ? Date.parse(liveStatePayload.aerationUpdatedAt)
+        : NaN;
+    const liveStateUpdatedAtMs =
+      typeof liveStatePayload?.updatedAt === 'string'
+        ? Date.parse(liveStatePayload.updatedAt)
+        : NaN;
+    const telemetryMs = latestTelemetry?.recordedAt
+      ? new Date(latestTelemetry.recordedAt).getTime()
+      : 0;
+    const nowMs = Date.now();
+    const baseTimestampMs = Number.isFinite(aerationUpdatedAtMs)
+      ? aerationUpdatedAtMs
+      : Number.isFinite(liveStateUpdatedAtMs)
+        ? liveStateUpdatedAtMs
+        : telemetryMs > 0
+          ? Math.min(telemetryMs, nowMs)
+          : nowMs;
+
     const targetEndTime =
       remainingMs !== null && remainingMs > 0
-        ? new Date(
-            (latestTelemetry?.recordedAt
-              ? new Date(latestTelemetry.recordedAt).getTime()
-              : Date.now()) + remainingMs,
-          ).toISOString()
+        ? new Date(baseTimestampMs + remainingMs).toISOString()
         : null;
 
     const sprinklerUntil =
@@ -692,6 +712,18 @@ export class MachinesService {
       recordedAt: (latestTelemetry?.recordedAt ?? new Date()).toISOString(),
       serverTime: new Date().toISOString(),
       configuration: machine.configuration ?? {},
+      doors: doors
+        ? {
+            topLidClosed:
+              typeof doors.top_lid_closed === 'boolean'
+                ? doors.top_lid_closed
+                : null,
+            middleDoorClosed:
+              typeof doors.middle_door_closed === 'boolean'
+                ? doors.middle_door_closed
+                : null,
+          }
+        : null,
       automations: [
         {
           kind: 'aeration' as const,

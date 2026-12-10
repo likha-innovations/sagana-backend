@@ -21,9 +21,13 @@ import {
 } from './sensor-payload.util';
 
 // Topic patterns
+const BACKFILL_TOPIC_REGEX = /^sagana\/devices\/([^/]+)\/telemetry\/backfill$/;
 const TELEMETRY_TOPIC_REGEX = /^sagana\/devices\/([^/]+)\/telemetry$/;
 const STATUS_TOPIC_REGEX = /^sagana\/devices\/([^/]+)\/status$/;
 const EVENT_TOPIC_REGEX = /^sagana\/devices\/([^/]+)\/events$/;
+
+const MIN_VALID_BACKFILL_MS = Date.UTC(2023, 10, 14); // 2023-11-14 UTC
+const MAX_FUTURE_SKEW_MS = 5 * 60_000;
 
 const DEFAULT_HOT_PATH_INTERVAL_MS = 60_000;
 const DEFAULT_COLD_PATH_INTERVAL_MS = 900_000;
@@ -44,6 +48,112 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
     private readonly telemetryGateway: TelemetryGateway,
     @Optional() private readonly configService?: ConfigService,
   ) {}
+
+  private resolveBackfillRecordedAt(rawRecordedAt: unknown): Date {
+    if (
+      typeof rawRecordedAt === 'number' &&
+      Number.isFinite(rawRecordedAt) &&
+      rawRecordedAt > 0
+    ) {
+      const epochMs =
+        rawRecordedAt < 1e12 ? rawRecordedAt * 1000 : rawRecordedAt;
+      if (
+        epochMs >= MIN_VALID_BACKFILL_MS &&
+        epochMs <= Date.now() + MAX_FUTURE_SKEW_MS
+      ) {
+        return new Date(epochMs);
+      }
+    }
+    return new Date();
+  }
+
+  private async handleBackfillTelemetry(
+    macAddress: string,
+    rawString: string,
+  ): Promise<void> {
+    let parsedData: Record<string, unknown> = {};
+    try {
+      parsedData = JSON.parse(rawString) as Record<string, unknown>;
+    } catch {
+      this.logger.warn(
+        `Invalid JSON in backfill telemetry from MAC=${macAddress}. Ignoring.`,
+        TelemetryService.name,
+      );
+      return;
+    }
+
+    const recordedAt = this.resolveBackfillRecordedAt(parsedData.recordedAt);
+
+    const machine = await this.prisma.machine.findUnique({
+      where: { macAddress },
+      select: {
+        id: true,
+        removedAt: true,
+        batches: {
+          where: {
+            startDate: { lte: recordedAt },
+            OR: [
+              { completionDate: null, status: 'active' },
+              { completionDate: { gte: recordedAt } },
+            ],
+          },
+          orderBy: { startDate: 'desc' },
+          select: { id: true, startDate: true, completionDate: true },
+          take: 1,
+        },
+      },
+    });
+
+    if (!machine || machine.removedAt) {
+      if (machine?.removedAt) {
+        await this.mqttService.publish(
+          `sagana/devices/${macAddress}/commands`,
+          { action: 'FACTORY_RESET' },
+        );
+      }
+      this.logger.warn(
+        `Received backfill from ${machine?.removedAt ? 'removed' : 'unknown'} MAC: ${macAddress}. Ignoring.`,
+        TelemetryService.name,
+      );
+      return;
+    }
+
+    const targetBatch = machine.batches?.[0];
+    if (!targetBatch) return;
+
+    if (
+      (targetBatch.startDate && recordedAt < new Date(targetBatch.startDate)) ||
+      (targetBatch.completionDate &&
+        recordedAt > new Date(targetBatch.completionDate))
+    ) {
+      return;
+    }
+
+    const existing = await this.prisma.sensorReading.findFirst?.({
+      where: { batchId: targetBatch.id, recordedAt },
+      select: { id: true },
+    });
+    if (existing) return;
+
+    const sensorPayload = pickSensorPayload(
+      parsedData,
+    ) as Prisma.InputJsonObject;
+    await createWithUniqueIdRetry(() =>
+      this.prisma.sensorReading.create({
+        data: {
+          id: generateId('RD'),
+          batchId: targetBatch.id,
+          payload: sensorPayload,
+          recordedAt,
+        },
+      }),
+    );
+
+    this.logger.log(
+      `📦 [Backfill] Saved offline reading for batch=${targetBatch.id} (recordedAt=${recordedAt.toISOString()})`,
+      TelemetryService.name,
+    );
+  }
 
   private getHotPathIntervalMs(): number {
     const raw = this.configService?.get<number>(
@@ -466,6 +576,57 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
           }
         }
 
+        if (type === 'blower_on' || type === 'blower_off') {
+          const prevLive =
+            (machine.liveState as Record<string, unknown> | null) ?? {};
+          const prevActuators =
+            (prevLive.actuators as Record<string, unknown> | null) ?? {};
+          const prevAutomation =
+            (prevLive.automation as Record<string, unknown> | null) ?? {};
+          const nextBlowerOn = type === 'blower_on';
+          const mergedMeta = { ...metaObj, ...eventPayload };
+          const rawMinutes =
+            typeof mergedMeta.durationMinutes === 'number' &&
+            Number.isFinite(mergedMeta.durationMinutes) &&
+            mergedMeta.durationMinutes > 0
+              ? mergedMeta.durationMinutes
+              : typeof mergedMeta.durationSeconds === 'number' &&
+                  Number.isFinite(mergedMeta.durationSeconds) &&
+                  mergedMeta.durationSeconds > 0
+                ? mergedMeta.durationSeconds / 60
+                : null;
+          const durationMinutes = rawMinutes ?? (nextBlowerOn ? 5 : 15);
+          const rawSpeed =
+            typeof mergedMeta.speed === 'number' &&
+            Number.isFinite(mergedMeta.speed) &&
+            mergedMeta.speed > 0
+              ? mergedMeta.speed
+              : null;
+          const nowDate = new Date();
+          const nowIso = nowDate.toISOString();
+
+          await this.prisma.machine.update({
+            where: { macAddress },
+            data: {
+              lastSeen: nowDate,
+              liveState: {
+                ...prevLive,
+                updatedAt: nowIso,
+                aerationUpdatedAt: nowIso,
+                actuators: {
+                  ...prevActuators,
+                  blower_running: nextBlowerOn,
+                  blower_speed_percent: nextBlowerOn ? (rawSpeed ?? 100) : 0,
+                },
+                automation: {
+                  ...prevAutomation,
+                  aeration_remaining_ms: Math.round(durationMinutes * 60_000),
+                },
+              },
+            },
+          });
+        }
+
         this.logger.log(
           `⚡ [Automation Event] MAC=${macAddress} (machineId=${machine.id}): ${type} - ${message}`,
           TelemetryService.name,
@@ -492,7 +653,14 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
         return;
       }
 
-      // 3. Sensor telemetry stream
+      // 3. Offline buffered telemetry backfill stream
+      const backfillMatch = BACKFILL_TOPIC_REGEX.exec(topic);
+      if (backfillMatch) {
+        await this.handleBackfillTelemetry(backfillMatch[1], rawString);
+        return;
+      }
+
+      // 4. Sensor telemetry stream
       const telemetryMatch = TELEMETRY_TOPIC_REGEX.exec(topic);
       if (!telemetryMatch) return;
 
