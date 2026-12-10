@@ -164,6 +164,17 @@ export function pickLiveStatePayload(
     }
   }
   if (!hasAny) return null;
-  result.updatedAt = new Date().toISOString();
+  const nowIso = new Date().toISOString();
+  result.updatedAt = nowIso;
+
+  const automation = asRecord(payload.automation);
+  const actuators = asRecord(payload.actuators);
+  if (
+    asNumber(automation?.aeration_remaining_ms) !== null ||
+    asNumber(actuators?.blower_remaining_ms) !== null
+  ) {
+    result.aerationUpdatedAt = nowIso;
+  }
+
   return result;
 }

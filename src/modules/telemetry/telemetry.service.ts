@@ -82,14 +82,23 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    const recordedAt = this.resolveBackfillRecordedAt(parsedData.recordedAt);
+
     const machine = await this.prisma.machine.findUnique({
       where: { macAddress },
       select: {
         id: true,
         removedAt: true,
         batches: {
-          where: { status: 'active' },
-          select: { id: true },
+          where: {
+            startDate: { lte: recordedAt },
+            OR: [
+              { completionDate: null, status: 'active' },
+              { completionDate: { gte: recordedAt } },
+            ],
+          },
+          orderBy: { startDate: 'desc' },
+          select: { id: true, startDate: true, completionDate: true },
           take: 1,
         },
       },
@@ -109,12 +118,19 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    const activeBatch = machine.batches?.[0];
-    if (!activeBatch) return;
+    const targetBatch = machine.batches?.[0];
+    if (!targetBatch) return;
 
-    const recordedAt = this.resolveBackfillRecordedAt(parsedData.recordedAt);
+    if (
+      (targetBatch.startDate && recordedAt < new Date(targetBatch.startDate)) ||
+      (targetBatch.completionDate &&
+        recordedAt > new Date(targetBatch.completionDate))
+    ) {
+      return;
+    }
+
     const existing = await this.prisma.sensorReading.findFirst?.({
-      where: { batchId: activeBatch.id, recordedAt },
+      where: { batchId: targetBatch.id, recordedAt },
       select: { id: true },
     });
     if (existing) return;
@@ -126,7 +142,7 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
       this.prisma.sensorReading.create({
         data: {
           id: generateId('RD'),
-          batchId: activeBatch.id,
+          batchId: targetBatch.id,
           payload: sensorPayload,
           recordedAt,
         },
@@ -134,7 +150,7 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
     );
 
     this.logger.log(
-      `📦 [Backfill] Saved offline reading for batch=${activeBatch.id} (recordedAt=${recordedAt.toISOString()})`,
+      `📦 [Backfill] Saved offline reading for batch=${targetBatch.id} (recordedAt=${recordedAt.toISOString()})`,
       TelemetryService.name,
     );
   }
@@ -568,25 +584,39 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
           const prevAutomation =
             (prevLive.automation as Record<string, unknown> | null) ?? {};
           const nextBlowerOn = type === 'blower_on';
-          const durationMinutes =
-            typeof metaObj.durationMinutes === 'number' &&
-            Number.isFinite(metaObj.durationMinutes) &&
-            metaObj.durationMinutes > 0
-              ? metaObj.durationMinutes
-              : nextBlowerOn
-                ? 10
-                : 5;
+          const mergedMeta = { ...metaObj, ...eventPayload };
+          const rawMinutes =
+            typeof mergedMeta.durationMinutes === 'number' &&
+            Number.isFinite(mergedMeta.durationMinutes) &&
+            mergedMeta.durationMinutes > 0
+              ? mergedMeta.durationMinutes
+              : typeof mergedMeta.durationSeconds === 'number' &&
+                  Number.isFinite(mergedMeta.durationSeconds) &&
+                  mergedMeta.durationSeconds > 0
+                ? mergedMeta.durationSeconds / 60
+                : null;
+          const durationMinutes = rawMinutes ?? (nextBlowerOn ? 5 : 15);
+          const rawSpeed =
+            typeof mergedMeta.speed === 'number' &&
+            Number.isFinite(mergedMeta.speed) &&
+            mergedMeta.speed > 0
+              ? mergedMeta.speed
+              : null;
+          const nowDate = new Date();
+          const nowIso = nowDate.toISOString();
 
           await this.prisma.machine.update({
             where: { macAddress },
             data: {
-              lastSeen: new Date(),
+              lastSeen: nowDate,
               liveState: {
                 ...prevLive,
+                updatedAt: nowIso,
+                aerationUpdatedAt: nowIso,
                 actuators: {
                   ...prevActuators,
                   blower_running: nextBlowerOn,
-                  blower_speed_percent: nextBlowerOn ? 100 : 0,
+                  blower_speed_percent: nextBlowerOn ? (rawSpeed ?? 100) : 0,
                 },
                 automation: {
                   ...prevAutomation,

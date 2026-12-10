@@ -1024,4 +1024,115 @@ describe('TelemetryService', () => {
     expect(created.recordedAt.getTime()).toBeGreaterThanOrEqual(beforeMs);
     expect(created.recordedAt.getTime()).toBeLessThanOrEqual(afterMs);
   });
+
+  it('skips backfill readings whose recordedAt is outside the matched batch lifetime', async () => {
+    const prisma = (service as any).prisma;
+    const epochSec = 1733540400; // 2024-12-07T03:00:00Z
+    prisma.machine.findUnique.mockResolvedValue({
+      id: 'machine_1',
+      removedAt: null,
+      batches: [
+        {
+          id: 'batch_new',
+          startDate: new Date((epochSec + 3600) * 1000),
+          completionDate: null,
+        },
+      ],
+    });
+
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/telemetry/backfill',
+      Buffer.from(
+        JSON.stringify({
+          offline: true,
+          recordedAt: epochSec,
+          o2: 19.5,
+        }),
+      ),
+    );
+
+    expect(prisma.machine.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          batches: expect.objectContaining({
+            where: expect.objectContaining({
+              startDate: { lte: new Date(epochSec * 1000) },
+            }),
+          }),
+        }),
+      }),
+    );
+    expect(prisma.sensorReading.create).not.toHaveBeenCalled();
+  });
+
+  it('syncs blower_on/blower_off liveState with aligned defaults, durationSeconds, speed, and aerationUpdatedAt', async () => {
+    const prisma = (service as any).prisma;
+    prisma.machine.findUnique.mockResolvedValue({
+      id: 'machine_1',
+      name: 'Composter 1',
+      barangayId: 'brgy_1',
+      removedAt: null,
+      liveState: { doors: { top_lid_closed: true } },
+      batches: [{ id: 'batch_1', status: 'active' }],
+    });
+
+    // blower_on with no duration -> defaults to 5 min (300_000 ms)
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/events',
+      Buffer.from(JSON.stringify({ type: 'blower_on', speed: 75 })),
+    );
+
+    expect(prisma.machine.update).toHaveBeenLastCalledWith({
+      where: { macAddress: 'AA:BB:CC:DD:EE:FF' },
+      data: expect.objectContaining({
+        liveState: expect.objectContaining({
+          doors: { top_lid_closed: true },
+          updatedAt: expect.any(String),
+          aerationUpdatedAt: expect.any(String),
+          actuators: expect.objectContaining({
+            blower_running: true,
+            blower_speed_percent: 75,
+          }),
+          automation: expect.objectContaining({
+            aeration_remaining_ms: 300_000,
+          }),
+        }),
+      }),
+    });
+
+    // blower_off with durationSeconds -> uses 180s (180_000 ms); without duration -> defaults to 15 min
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/events',
+      Buffer.from(JSON.stringify({ type: 'blower_off', durationSeconds: 180 })),
+    );
+    expect(prisma.machine.update).toHaveBeenLastCalledWith({
+      where: { macAddress: 'AA:BB:CC:DD:EE:FF' },
+      data: expect.objectContaining({
+        liveState: expect.objectContaining({
+          actuators: expect.objectContaining({
+            blower_running: false,
+            blower_speed_percent: 0,
+          }),
+          automation: expect.objectContaining({
+            aeration_remaining_ms: 180_000,
+          }),
+        }),
+      }),
+    });
+
+    await service.handleIncomingMqttMessage(
+      'sagana/devices/AA:BB:CC:DD:EE:FF/events',
+      Buffer.from(JSON.stringify({ type: 'blower_off' })),
+    );
+    expect(prisma.machine.update).toHaveBeenLastCalledWith({
+      where: { macAddress: 'AA:BB:CC:DD:EE:FF' },
+      data: expect.objectContaining({
+        liveState: expect.objectContaining({
+          automation: expect.objectContaining({
+            aeration_remaining_ms: 900_000,
+          }),
+        }),
+      }),
+    });
+  });
 });
