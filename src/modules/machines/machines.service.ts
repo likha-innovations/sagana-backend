@@ -677,13 +677,25 @@ export class MachinesService {
       (blowerMeta?.until as string) ||
       (blowerRunning ? '10 min' : '5 min');
 
-    const lastSeenMs = machine.lastSeen
-      ? new Date(machine.lastSeen).getTime()
-      : 0;
+    const aerationUpdatedAtMs =
+      typeof liveStatePayload?.aerationUpdatedAt === 'string'
+        ? Date.parse(liveStatePayload.aerationUpdatedAt)
+        : NaN;
+    const liveStateUpdatedAtMs =
+      typeof liveStatePayload?.updatedAt === 'string'
+        ? Date.parse(liveStatePayload.updatedAt)
+        : NaN;
     const telemetryMs = latestTelemetry?.recordedAt
       ? new Date(latestTelemetry.recordedAt).getTime()
       : 0;
-    const baseTimestampMs = Math.max(lastSeenMs, telemetryMs) || Date.now();
+    const nowMs = Date.now();
+    const baseTimestampMs = Number.isFinite(aerationUpdatedAtMs)
+      ? aerationUpdatedAtMs
+      : Number.isFinite(liveStateUpdatedAtMs)
+        ? liveStateUpdatedAtMs
+        : telemetryMs > 0
+          ? Math.min(telemetryMs, nowMs)
+          : nowMs;
 
     const targetEndTime =
       remainingMs !== null && remainingMs > 0
