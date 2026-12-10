@@ -34,7 +34,6 @@
     "db:migrate:status": "prisma migrate status",
     "db:seed:local": "dotenv run --override -f .env.local -- prisma db seed",
     "db:studio:local": "dotenv run --override -f .env.local -- prisma studio",
-    "start:local": "dotenv run --override -f .env.local -- nest start --watch",
     "start:dev": "node scripts/ensure-local-db.mjs && dotenv run --override -f .env.dev -- nest start --watch"
   },
   "dependencies": {
