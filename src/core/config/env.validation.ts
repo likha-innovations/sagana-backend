@@ -36,7 +36,11 @@ const envSchema = z.object({
     .default('Sagana <noreply@sagana.likhainnovations.tech>'),
 
   // Telemetry Hot Path (WebSocket live updates) & Cold Path (DB persistence) intervals in ms
-  TELEMETRY_HOT_PATH_INTERVAL_MS: z.coerce.number().int().min(0).default(60_000),
+  TELEMETRY_HOT_PATH_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .default(60_000),
   TELEMETRY_COLD_PATH_INTERVAL_MS: z.coerce
     .number()
     .int()
