@@ -31,7 +31,6 @@ export interface StandardResponse<T> {
     "email": "juan@example.com",
     "role": "operator",
     "status": "active",
-    "verificationStatus": "unverified",
     "createdAt": "2026-08-17T11:00:00.000Z"
   },
   "timestamp": "2026-08-17T11:05:30.123Z"
