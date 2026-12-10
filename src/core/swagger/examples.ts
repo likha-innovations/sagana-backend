@@ -35,7 +35,6 @@ export const profileExample = {
   email: 'juan@example.com',
   role: 'operator',
   status: 'active',
-  verificationStatus: 'unverified',
   createdAt: timestamp,
   barangay: { ...barangayExample, status: 'active', createdAt: timestamp },
 };

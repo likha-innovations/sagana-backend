@@ -64,7 +64,6 @@ erDiagram
         string email UK
         string role "operator | admin | superadmin"
         string status "active | pending | suspended"
-        string verificationStatus "unverified | verified"
         datetime createdAt
     }
 

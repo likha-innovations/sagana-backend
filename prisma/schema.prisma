@@ -29,7 +29,6 @@ model User {
   email      String    @unique
   role       String    @default("operator")
   status     String    @default("active")
-  verificationStatus String @default("unverified") @map("verification_status")
   createdAt  DateTime  @default(now()) @map("created_at")
 
   barangay Barangay? @relation(fields: [barangayId], references: [id])

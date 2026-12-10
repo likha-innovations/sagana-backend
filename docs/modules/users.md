@@ -38,8 +38,7 @@ The **Users Module** manages user identity data within the local PostgreSQL data
 ### 1. `GET /me`
 Retrieves user information associated with the authenticated Clerk User ID.
 
-The returned `verificationStatus` is informational; it does not restrict access.
-The migration marks existing users as `verified`; newly created users default to `unverified`. The separate user seed helper inserts only explicitly supplied users and skips existing records. For developer-provisioned accounts, setting `publicMetadata: { role: 'admin', barangayId: '...' }` in the Clerk Dashboard will automatically assign the admin role and barangay during initial profile synchronization. Client-writable `unsafeMetadata` is ignored for roles.
+The separate user seed helper inserts only explicitly supplied users and skips existing records. For developer-provisioned accounts, setting `publicMetadata: { role: 'admin', barangayId: '...' }` in the Clerk Dashboard will automatically assign the admin role and barangay during initial profile synchronization. Client-writable `unsafeMetadata` is ignored for roles.
 
 * **Headers:** `Authorization: Bearer <clerk_session_token>`
 * **Success Response (200 OK):**
@@ -56,7 +55,6 @@ The migration marks existing users as `verified`; newly created users default to
       "email": "juan@example.com",
       "role": "operator",
       "status": "active",
-      "verificationStatus": "unverified",
       "createdAt": "2026-08-17T11:00:00.000Z",
       "barangay": {
         "id": "cm123abc...",
