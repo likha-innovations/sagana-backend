@@ -29,6 +29,7 @@ import {
   CurrentUser,
   CurrentUserId,
 } from '../../core/decorators/current-user.decorator';
+import { Audit } from '../../core/decorators/audit.decorator';
 import type { RequestUser } from '../../core/types/auth.types';
 import {
   ApiErrorExample,
@@ -203,6 +204,12 @@ export class MachinesController {
   }
 
   @Patch(':id')
+  @Audit({
+    action: 'machine.update',
+    entityType: 'machine',
+    description: 'Updated machine settings or automation',
+    includeBody: true,
+  })
   @ApiOperation({
     summary: '[Shared] Update a machine',
     description:
@@ -246,6 +253,11 @@ export class MachinesController {
   }
 
   @Delete(':id')
+  @Audit({
+    action: 'machine.remove',
+    entityType: 'machine',
+    description: 'Removed machine',
+  })
   @ApiOperation({
     summary: '[Shared] Remove a machine',
     description:
@@ -279,6 +291,12 @@ export class MachinesController {
   }
 
   @Post('register')
+  @Audit({
+    action: 'machine.register',
+    entityType: 'machine',
+    description: 'Registered machine',
+    includeBody: true,
+  })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: '[Shared] Register a machine',

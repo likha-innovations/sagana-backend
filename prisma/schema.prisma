@@ -160,3 +160,22 @@ model Notification {
   @@index([machineId, type, createdAt])
   @@map("notifications")
 }
+
+model AuditLog {
+  id          String   @id @default(cuid()) @map("audit_log_id")
+  actorId     String?  @map("actor_id")
+  actorRole   String   @map("actor_role")
+  barangayId  String?  @map("barangay_id")
+  action      String   @map("action")
+  entityType  String   @map("entity_type")
+  entityId    String?  @map("entity_id")
+  description String   @map("description")
+  details     Json?    @map("details")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([barangayId, actorRole, createdAt(sort: Desc)])
+  @@index([actorId, createdAt(sort: Desc)])
+  @@index([entityType, entityId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@map("audit_logs")
+}

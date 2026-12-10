@@ -18,6 +18,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { AdminOnly } from '../../core/decorators/admin-only.decorator';
+import { Audit } from '../../core/decorators/audit.decorator';
 import { CurrentUser } from '../../core/decorators/current-user.decorator';
 import type { RequestUser } from '../../core/types/auth.types';
 import { UsersService } from './users.service';
@@ -130,6 +131,12 @@ export class UsersAdminController {
 
   @AdminOnly()
   @Patch('operators/:id/status')
+  @Audit({
+    action: 'operator.status_update',
+    entityType: 'user',
+    description: 'Updated operator status',
+    includeBody: true,
+  })
   @ApiOperation({
     summary: '[Admin] Update operator status',
     description:
@@ -184,6 +191,11 @@ export class UsersAdminController {
 
   @AdminOnly()
   @Delete('operators/:id')
+  @Audit({
+    action: 'operator.delete',
+    entityType: 'user',
+    description: 'Deleted operator',
+  })
   @ApiOperation({
     summary: '[Admin] Delete an operator',
     description:
@@ -226,6 +238,12 @@ export class UsersAdminController {
   }
 
   @Post('admin/change-password')
+  @Audit({
+    action: 'admin.change_password',
+    entityType: 'user',
+    description: 'Changed admin password',
+    includeBody: false,
+  })
   @ApiOperation({
     summary: '[Admin] Change password and activate pending admin account',
     description:

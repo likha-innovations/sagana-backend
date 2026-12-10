@@ -322,7 +322,7 @@ export class UsersService {
           ? {}
           : { barangayId: scope.barangayId as string }),
       },
-      select: { id: true },
+      select: { id: true, barangayId: true },
     });
 
     if (!operator) {
@@ -341,7 +341,11 @@ export class UsersService {
       },
     });
 
-    return { id: operatorId, deleted: true };
+    return {
+      id: operatorId,
+      barangayId: operator.barangayId,
+      deleted: true,
+    };
   }
 
   async assignBarangay(userId: string, input: unknown) {
@@ -484,6 +488,7 @@ export class UsersService {
 
     return {
       id: adminId,
+      barangayId: result.barangayId,
       deleted: true,
       deletedOperatorIds: result.deletedOperatorIds,
     };
@@ -500,7 +505,11 @@ export class UsersService {
   private async cascadeDeleteAdmin(
     adminId: string,
     deleteAdminInClerk: boolean,
-  ): Promise<{ found: boolean; deletedOperatorIds: string[] }> {
+  ): Promise<{
+    found: boolean;
+    barangayId: string | null;
+    deletedOperatorIds: string[];
+  }> {
     const plan = await this.prisma.$transaction(async (tx) => {
       const admin = await tx.user.findUnique({
         where: { id: adminId },
@@ -508,7 +517,11 @@ export class UsersService {
       });
 
       if (!admin || admin.role !== 'admin') {
-        return { found: false, operatorIdsToDelete: [] as string[] };
+        return {
+          found: false,
+          barangayId: null,
+          operatorIdsToDelete: [] as string[],
+        };
       }
 
       let lockedAdmin = admin;
@@ -522,7 +535,11 @@ export class UsersService {
           select: { id: true, role: true, barangayId: true },
         });
         if (!refetched || refetched.role !== 'admin') {
-          return { found: false, operatorIdsToDelete: [] as string[] };
+          return {
+            found: false,
+            barangayId: null,
+            operatorIdsToDelete: [] as string[],
+          };
         }
         lockedAdmin = refetched;
       }
@@ -562,11 +579,15 @@ export class UsersService {
         operatorIdsToDelete = operators.map((op) => op.id);
       }
 
-      return { found: true, operatorIdsToDelete };
+      return {
+        found: true,
+        barangayId: lockedAdmin.barangayId ?? null,
+        operatorIdsToDelete,
+      };
     });
 
     if (!plan.found) {
-      return { found: false, deletedOperatorIds: [] };
+      return { found: false, barangayId: null, deletedOperatorIds: [] };
     }
 
     for (const operatorId of plan.operatorIdsToDelete) {
@@ -588,7 +609,11 @@ export class UsersService {
       where: { id: adminId, role: 'admin' },
     });
 
-    return { found: true, deletedOperatorIds: plan.operatorIdsToDelete };
+    return {
+      found: true,
+      barangayId: plan.barangayId,
+      deletedOperatorIds: plan.operatorIdsToDelete,
+    };
   }
 
   private async deleteClerkUserIfPresent(userId: string) {

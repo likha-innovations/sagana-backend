@@ -143,6 +143,19 @@ erDiagram
         datetime readAt "Timestamp of acknowledgement"
         datetime createdAt
     }
+
+    audit_logs {
+        string id PK "cuid"
+        string actorId "Immutable actor ID (no FK)"
+        string actorRole "operator | admin | superadmin"
+        string barangayId "Immutable barangay ID (no FK)"
+        string action "e.g. machine.update"
+        string entityType "machine | batch | user | barangay"
+        string entityId "Nullable"
+        string description "Human-readable summary"
+        json details "Optional sanitized payload"
+        datetime createdAt
+    }
 ```
 
 ---

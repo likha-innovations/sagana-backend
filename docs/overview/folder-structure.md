@@ -41,6 +41,7 @@ Shared infrastructure utilities that do not belong to any specific business doma
 * **`config/env.validation.ts`**: Zod schema validating critical environment variables (`DATABASE_URL`, `CLERK_SECRET_KEY`, `PORT`) at server boot.
 * **`decorators/`**:
   * `public.decorator.ts`: `@Public()` metadata decorator to whitelist endpoints from the global auth guard.
+  * `audit.decorator.ts`: `@Audit()` metadata decorator marking critical mutations for automatic audit logging.
   * `current-user.decorator.ts`: `@CurrentUser()` and `@CurrentUserId()` param decorators injecting hydrated user context (`RequestUser`) or specific user ID string.
   * `operator-only.decorator.ts`: `@OperatorOnly()` guard binding for operator-only routes.
   * `admin-only.decorator.ts`: `@AdminOnly()` guard binding for admin and superadmin routes.
@@ -54,7 +55,9 @@ Shared infrastructure utilities that do not belong to any specific business doma
   * `operator.guard.ts`: In-memory guard verifying `role === 'operator'`.
   * `admin.guard.ts`: In-memory guard allowing `admin` and `superadmin`, and blocking `pending` admins with `403 Password change required`.
   * `superadmin.guard.ts`: In-memory guard verifying `role === 'superadmin'`.
-* **`interceptors/transform-response.interceptor.ts`**: Standardizes all successful responses into `{ success: true, data: T, timestamp }`.
+* **`interceptors/`**:
+  * `audit.interceptor.ts`: Global `APP_INTERCEPTOR` that records `@Audit()`-decorated mutations to `audit_logs` on success.
+  * `transform-response.interceptor.ts`: Standardizes all successful responses into `{ success: true, data: T, timestamp }`.
 * **`logger/logger.service.ts`**: Custom console and asynchronous file logging with `Asia/Manila` timezones.
 * **`swagger/examples.ts`**: Standardized Swagger schemas, DTOs, and error response examples.
 * **`types/auth.types.ts`**: `RequestUser` interface (`id`, `role`, `barangayId`, `status`) and Express `Request` type augmentation.
@@ -79,6 +82,13 @@ Isolated feature packages containing domain logic:
 
 ```
 src/modules/
+├── audit-logs/
+│   ├── dto/
+│   │   └── audit-log-query.dto.ts  # Zod schema for filtered audit log queries
+│   ├── audit-logs.controller.ts    # Role- & barangay-scoped GET /audit-logs
+│   ├── audit-logs.service.ts       # Append-only log writer and scoped reader
+│   ├── audit-logs.module.ts        # Module definition
+│   └── *.spec.ts                   # Unit tests
 ├── barangays/
 │   ├── barangays.controller.ts     # Public & admin endpoints for barangay operations
 │   ├── barangays.service.ts        # Barangay querying and code rotation via Prisma

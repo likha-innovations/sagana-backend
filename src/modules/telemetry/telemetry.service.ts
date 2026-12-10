@@ -721,6 +721,7 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
 
     return {
       success: true,
+      machineId: machine.id,
       macAddress,
       action: command.action,
       timestamp: new Date().toISOString(),

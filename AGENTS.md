@@ -56,4 +56,12 @@
 - **Micro Precision & Edits**: Always inspect live source files directly for exact syntax, type definitions, error signatures, and preparing atomic code changes.
 - **Silent Source Fallback (Stale Graph)**: If recent git commits or file modifications occurred after the graph was built, or if graph output is ambiguous/misaligned, silently fall back to inspecting live source files directly without triggering an auto-rebuild.
 
+---
+
+## 6. 📋 Audit Logging for Critical Operations (Mandatory)
+- **Always Annotate Critical Mutations**: Whenever creating or modifying a critical mutation endpoint (machine/automation updates, hardware commands, batch lifecycle, user/operator/admin management, barangay code/status changes), attach `@Audit(...)` from `src/core/decorators/audit.decorator.ts` (or call `AuditLogsService.log(...)` for non-HTTP flows). Follow `.agents/skills/audit-critical-actions/SKILL.md`.
+- **Skip Noisy/Read-Only Routes**: Never audit `GET` routes, notification reads/clicks, or raw MQTT telemetry ticks.
+- **No Secrets & Append-Only**: Never set `includeBody: true` on password/token/credential routes, and never add `POST`/`PATCH`/`DELETE` endpoints to `/audit-logs`.
+
+
 

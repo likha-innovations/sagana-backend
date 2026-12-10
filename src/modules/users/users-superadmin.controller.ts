@@ -8,6 +8,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { SuperAdminOnly } from '../../core/decorators/superadmin-only.decorator';
+import { Audit } from '../../core/decorators/audit.decorator';
 import { UsersService } from './users.service';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import {
@@ -25,6 +26,12 @@ export class UsersSuperAdminController {
   constructor(private readonly usersService: UsersService) {}
 
   @Post()
+  @Audit({
+    action: 'admin.create',
+    entityType: 'user',
+    description: 'Created barangay admin',
+    includeBody: true,
+  })
   @ApiOperation({
     summary: '[Superadmin] Create a barangay admin',
     description:
@@ -93,6 +100,11 @@ export class UsersSuperAdminController {
   }
 
   @Delete(':id')
+  @Audit({
+    action: 'admin.delete',
+    entityType: 'user',
+    description: 'Deleted barangay admin',
+  })
   @ApiOperation({
     summary: '[Superadmin] Delete a barangay admin',
     description:

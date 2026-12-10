@@ -12,6 +12,7 @@ import {
   CurrentUser,
   CurrentUserId,
 } from '../../core/decorators/current-user.decorator';
+import { Audit } from '../../core/decorators/audit.decorator';
 import type { RequestUser } from '../../core/types/auth.types';
 import { BatchesService } from './batches.service';
 import { ApiErrorExample } from '../../core/swagger/examples';
@@ -139,6 +140,12 @@ export class BatchesController {
   }
 
   @Post('batches')
+  @Audit({
+    action: 'batch.create',
+    entityType: 'batch',
+    description: 'Created compost batch',
+    includeBody: true,
+  })
   @ApiOperation({
     summary: '[Shared] Start a batch',
     description:
@@ -195,6 +202,12 @@ export class BatchesController {
   }
 
   @Post('batches/:id/finish')
+  @Audit({
+    action: 'batch.finish',
+    entityType: 'batch',
+    description: 'Completed compost batch',
+    includeBody: true,
+  })
   @ApiOperation({
     summary: '[Shared] Finish a batch',
     description: 'Records completion and stores measured final output weight.',

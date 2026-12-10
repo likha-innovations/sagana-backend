@@ -2,6 +2,7 @@ import { Controller, Post, Body, Param } from '@nestjs/common';
 import { TelemetryService } from './telemetry.service';
 import { PublishCommandDto } from './dto/publish-command.dto';
 import { CurrentUserId } from '../../core/decorators/current-user.decorator';
+import { Audit } from '../../core/decorators/audit.decorator';
 import {
   ApiTags,
   ApiBearerAuth,
@@ -20,6 +21,13 @@ export class TelemetryController {
   constructor(private readonly telemetryService: TelemetryService) {}
 
   @Post('devices/:deviceId/command')
+  @Audit({
+    action: 'machine.command',
+    entityType: 'machine',
+    entityIdParam: 'deviceId',
+    description: 'Sent command to machine',
+    includeBody: true,
+  })
   @ApiOperation({
     summary: '[Shared] Send a device command',
     description:
