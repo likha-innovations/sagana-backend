@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -31,15 +32,33 @@ jobs:
             const fs = require("fs");
             const { execSync } = require("child_process");
 
-            const manifest = JSON.parse(fs.readFileSync(".release-please-manifest.json", "utf8"));
+            const readJson = (cmd, fallbackPath) => {
+              try {
+                return JSON.parse(execSync(cmd, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+              } catch {
+                return JSON.parse(fs.readFileSync(fallbackPath, "utf8"));
+              }
+            };
+
+            const manifest = readJson("git show origin/main:.release-please-manifest.json", ".release-please-manifest.json");
+            const config = readJson("git show origin/main:release-please-config.json", "release-please-config.json");
             const current = manifest["."] || "0.0.0";
             const [maj, min, pat] = current.split(".").map(Number);
 
             let range = "HEAD";
             try {
-              execSync("git rev-parse --verify origin/main", { stdio: "ignore" });
-              range = "origin/main..HEAD";
-            } catch {}
+              const latestTag = execSync("git describe --tags --abbrev=0 --match \"v*\"", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+              if (latestTag) range = `${latestTag}..HEAD`;
+            } catch {
+              if (config["bootstrap-sha"]) {
+                range = `${config["bootstrap-sha"]}..HEAD`;
+              } else {
+                try {
+                  execSync("git rev-parse --verify origin/main", { stdio: "ignore" });
+                  range = "origin/main..HEAD";
+                } catch {}
+              }
+            }
 
             const raw = execSync(
               `git log ${range} --no-merges --format=%h%x1f%s%x1f%b%x1e`,
@@ -55,7 +74,7 @@ jobs:
               const m = subject.match(/^([a-z]+)(\([^)]+\))?(!)?:\s*(.+)$/);
               if (!m) continue;
               const [, type, scope = "", bang, desc] = m;
-              const isBreaking = Boolean(bang) || /BREAKING CHANGE:/i.test(body);
+              const isBreaking = Boolean(bang) || /\bBREAKING[- ]CHANGE:/i.test(body);
               const line = `- ${scope ? `**${scope.slice(1, -1)}:** ` : ""}${desc} (\`${hash}\`)`;
 
               if (isBreaking) {
@@ -72,8 +91,10 @@ jobs:
                 if (bump === "none") bump = "patch";
                 groups.perf.push(line);
               } else if (type === "refactor") {
+                if (bump === "none") bump = "patch";
                 groups.refactor.push(line);
               } else if (type === "revert") {
+                if (bump === "none") bump = "patch";
                 groups.revert.push(line);
               }
             }
@@ -88,10 +109,10 @@ jobs:
               "",
               "| Metric | Value |",
               "|---|---|",
-              `| Current \`main\` version | \`${current}\` |`,
+              `| Current released version | \`${current}\` |`,
               `| Detected bump | \`${bump}\` |`,
               `| Projected next version | \`${next}\` |`,
-              `| Commits ahead of \`main\` | ${entries.length} |`,
+              `| Commits in range (\`${range}\`) | ${entries.length} |`,
               "",
             ];
 
@@ -109,7 +130,7 @@ jobs:
               }
             }
             if (bump === "none" && entries.length === 0) {
-              out.push("_No unreleased commits ahead of `main`._");
+              out.push("_No unreleased commits ahead of the last release._");
             }
 
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join("\n") + "\n");
