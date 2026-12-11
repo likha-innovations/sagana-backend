@@ -31,7 +31,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
 ## Database Models & Entity Relationship
 
-Machines use `M`-prefixed 6-character IDs and compost batches use `CBYYMM`-prefixed IDs (generated in `src/core/utils/ids.ts`). Other models use `cuid`.
+Machines use `M`-prefixed 6-character IDs, compost batches use `CBYYMM`-prefixed IDs, and audit logs use `AD-`-prefixed 8-character IDs (generated in `src/core/utils/ids.ts`). Other models use `cuid`.
 
 ```mermaid
 erDiagram
@@ -145,7 +145,7 @@ erDiagram
     }
 
     audit_logs {
-        string id PK "cuid"
+        string id PK "AD-prefixed 8-char ID"
         string actorId "Immutable actor ID (no FK)"
         string actorRole "operator | admin | superadmin"
         string barangayId "Immutable barangay ID (no FK)"

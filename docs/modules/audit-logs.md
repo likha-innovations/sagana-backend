@@ -36,7 +36,7 @@ Stored in PostgreSQL via Prisma **without foreign key constraints** on `actorId`
 
 | Field | Type | Attributes | Description |
 | :--- | :--- | :--- | :--- |
-| `id` | `String` | `@id @default(cuid())` | Unique audit log identifier (`audit_log_id`) |
+| `id` | `String` | `@id @default(cuid())` | Unique audit log identifier (`audit_log_id`; `AD-<8 chars>` generated via `src/core/utils/ids.ts`, `@default(cuid())` fallback in Prisma) |
 | `actorId` | `String?` | Indexed, Nullable | Immutable Clerk User ID of the actor (retained if user is deleted) |
 | `actorRole` | `String` | | Role snapshot at the time of action (`operator \| admin \| superadmin`) |
 | `barangayId` | `String?` | Indexed, Nullable | Target barangay ID (`null` for global superadmin actions; retained if deleted) |
