@@ -1,0 +1,19 @@
+meta {
+  name: List Barangays
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/superadmin/barangays
+  body: none
+  auth: bearer
+}
+
+params:query {
+  ~status: active
+}
+
+auth:bearer {
+  token: {{token}}
+}

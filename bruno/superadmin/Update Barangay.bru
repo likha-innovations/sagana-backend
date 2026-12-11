@@ -1,0 +1,26 @@
+meta {
+  name: Update Barangay
+  type: http
+  seq: 7
+}
+
+patch {
+  url: {{baseUrl}}/superadmin/barangays/:id
+  body: json
+  auth: bearer
+}
+
+params:path {
+  id: B-7K9P
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "name": "Barangay 181 Updated",
+    "status": "active"
+  }
+}
