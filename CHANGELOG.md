@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [0.4.0] - 2026-12-11
+
 ### Added
+- **Role-Scoped Audit Logging (#110)**: Added `audit_logs` table with immutable `actorId`, `@Audit()` decorator, global `AuditInterceptor`, scoped `GET /audit-logs` endpoint, Bruno request, and VitePress docs/skill.
+- **Operator Profile Management & Pending Admin Activation (#109, #111)**: Added `PATCH /operators/:id` for operator profile updates and made `currentPassword` optional for pending admin activation.
+- **Offline Telemetry Backfill & Dev Startup (#112)**: Added offline telemetry backfill with `recordedAt` deduplication, probe-only temperature averaging, overview `doors` exposure, and `start:dev` auto Docker/Postgres startup script.
 - Request context hydration in `ClerkAuthGuard`: populates `request.user` with `RequestUser` (`id`, `role`, `barangayId`, `status`) at the authentication boundary (#59).
 - `@CurrentUser()` parameter decorator in `src/core/decorators/current-user.decorator.ts` supporting full user injection or single-field extraction.
 - Global typing augmentation in `src/core/types/auth.types.ts` for Express `Request.user`.
@@ -29,12 +36,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING (#94, #98)**: Dropped redundant `machineId` and `macAddress` from `sensor_readings` and removed `userId` from `CompostBatch` and `Notification`.
 - **Machine Re-Provisioning (#94)**: Allowed registering a machine without `name` to preserve its existing name on re-provisioning; defaulted newly registered machines to `offline` until MQTT connects.
 - **Documentation (#96, #104)**: Synced VitePress docs with RBAC, barangay scoping, schema, notifications, and architecture updates.
+- **User Schema Cleanup (#113)**: Dropped unused `verification_status` column from `users`.
 
 ### Fixed
 - **Admin Delete & Webhook Races (#105)**: Serialized admin cascade delete with webhook sync and prevented stale `user.updated` events from recreating deleted admins.
 - **Admin Provisioning Reliability (#102)**: Handled Clerk rollback and pending activation retries.
 - **Telemetry & Machine Safety (#68, #71, #88, #94)**: Scoped REST/WebSocket device commands and `join_barangay` to caller's barangay, blocked removing machines with active compost batches, ignored removed machines on telemetry ingestion with `FACTORY_RESET`, bounded `rotateCode` retries, and scoped `attachLatestReadings` to active batches only.
 - **Automation & Config Atomicity (#86)**: Preserved legacy automation logs, fixed blower filters, and serialized aeration config updates.
+- **Audit Log Swagger Bootstrap (#114)**: Replaced `z.coerce.date()` in `AuditLogQueryDto` with JSON-Schema-safe date strings to fix Zod v4 OpenAPI startup errors.
+- **Telemetry Backfill & Aeration Countdown Sync (#112)**: Scoped offline backfill to batch lifetime, restored 1-minute hot-path interval default, and anchored aeration `targetEndTime` to `aerationUpdatedAt` and blower events.
 
 ---
 
