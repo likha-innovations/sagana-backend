@@ -5,6 +5,25 @@ All notable changes to the SAGANA Backend API will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0](https://github.com/likha-innovations/sagana-backend/compare/v0.4.0...v0.5.0) (2026-12-11)
+
+
+### Added
+
+* **audit-logs:** use AD-prefixed 8-char IDs ([3ea69e1](https://github.com/likha-innovations/sagana-backend/commit/3ea69e1de78a8d30eac35d7fadf2129b6aace4d5))
+* **audit-logs:** use AD-prefixed 8-char IDs ([acc1422](https://github.com/likha-innovations/sagana-backend/commit/acc14226acc8b1408e76e85cddfb8aaf20419b2b))
+* **barangays:** add superadmin barangay CRUD endpoints ([f5668c2](https://github.com/likha-innovations/sagana-backend/commit/f5668c2aa6f93ad0f9d978dba2eecda1707f8b14))
+* **barangays:** add superadmin barangay CRUD endpoints ([f0c0cc3](https://github.com/likha-innovations/sagana-backend/commit/f0c0cc367e20f77e9373c941252c12640ab42f86))
+* **barangays:** add superadmin create barangay endpoint ([b96a5cb](https://github.com/likha-innovations/sagana-backend/commit/b96a5cbac96d835cd97736c3aa64e39da546498c))
+* **barangays:** add superadmin create barangay endpoint ([825d633](https://github.com/likha-innovations/sagana-backend/commit/825d633c3c94c4687b99c9f6b59f583dec62ed20))
+* **emissions:** add admin-only barangay methane avoidance calculation ([7fe6938](https://github.com/likha-innovations/sagana-backend/commit/7fe693809a196313468cb16fe569612eb913f4ef))
+* **emissions:** add admin-only barangay methane avoidance calculation ([35ef24d](https://github.com/likha-innovations/sagana-backend/commit/35ef24dca5dea7092958116d42ed69b650e35f0d))
+
+
+### Fixed
+
+* **ci:** address CodeRabbit review comments on release workflows ([520b202](https://github.com/likha-innovations/sagana-backend/commit/520b20213a0a428e37c3abbd3f16a6c95ff643be))
+
 ## [0.4.0] - 2026-12-11
 
 ### Added
@@ -83,4 +102,3 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Svix webhook ingestion endpoint (`POST /webhooks/clerk`) for user lifecycle synchronization.
 - **Barangay Scoping**: `GET /barangays` public directory endpoint and barangay-scoped access controls.
 - **Developer Tooling**: Swagger UI documentation (`/api/docs`), Compodoc schemas, structured `LoggerService`, and global exception filters with standardized response envelopes.
-
