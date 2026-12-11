@@ -16,6 +16,39 @@ import {
   normalizeBarangayCode,
 } from './barangay-code';
 
+const superAdminBarangaySelect = {
+  id: true,
+  name: true,
+  code: true,
+  status: true,
+  createdAt: true,
+  _count: {
+    select: {
+      users: true,
+      machines: true,
+    },
+  },
+} as const;
+
+function presentSuperAdminBarangay(barangay: {
+  id: string;
+  name: string;
+  code: string | null;
+  status: string;
+  createdAt: Date;
+  _count: { users: number; machines: number };
+}) {
+  return {
+    id: barangay.id,
+    name: barangay.name,
+    code: barangay.code,
+    status: barangay.status,
+    createdAt: barangay.createdAt,
+    userCount: barangay._count.users,
+    machineCount: barangay._count.machines,
+  };
+}
+
 @Injectable()
 export class BarangaysService {
   constructor(private readonly prisma: PrismaService) {}
@@ -58,6 +91,93 @@ export class BarangaysService {
         },
       }),
     );
+  }
+
+  async listForSuperAdmin(status?: 'active' | 'inactive') {
+    const barangays = await this.prisma.barangay.findMany({
+      where: status ? { status } : {},
+      select: superAdminBarangaySelect,
+      orderBy: { createdAt: 'desc' },
+    });
+    return barangays.map(presentSuperAdminBarangay);
+  }
+
+  async findOneForSuperAdmin(id: string) {
+    const barangay = await this.prisma.barangay.findUnique({
+      where: { id },
+      select: superAdminBarangaySelect,
+    });
+    if (!barangay) {
+      throw new NotFoundException('Barangay not found');
+    }
+    return presentSuperAdminBarangay(barangay);
+  }
+
+  async update(
+    id: string,
+    input: { name?: string; status?: 'active' | 'inactive' },
+  ) {
+    const existing = await this.prisma.barangay.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Barangay not found');
+    }
+
+    if (input.name !== undefined) {
+      const duplicate = await this.prisma.barangay.findFirst({
+        where: {
+          id: { not: id },
+          name: { equals: input.name, mode: 'insensitive' },
+        },
+        select: { id: true },
+      });
+      if (duplicate) {
+        throw new ConflictException('Barangay name already exists');
+      }
+    }
+
+    const updated = await this.prisma.barangay.update({
+      where: { id },
+      data: {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.status !== undefined ? { status: input.status } : {}),
+      },
+      select: superAdminBarangaySelect,
+    });
+
+    return presentSuperAdminBarangay(updated);
+  }
+
+  async remove(id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const barangay = await tx.barangay.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          _count: {
+            select: {
+              users: true,
+              machines: true,
+            },
+          },
+        },
+      });
+      if (!barangay) {
+        throw new NotFoundException('Barangay not found');
+      }
+      if (barangay._count.users > 0 || barangay._count.machines > 0) {
+        throw new ConflictException(
+          'Cannot delete barangay with assigned users or machines',
+        );
+      }
+
+      await tx.notification.deleteMany({ where: { barangayId: id } });
+      await tx.barangay.delete({ where: { id } });
+
+      return { id, deleted: true };
+    });
   }
 
   async validateCode(input: unknown) {

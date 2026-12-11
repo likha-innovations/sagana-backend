@@ -11,12 +11,16 @@ import { BarangaysController } from './barangays.controller';
 import { BarangaysSuperAdminController } from './barangays-superadmin.controller';
 import { BarangaysService } from './barangays.service';
 import { CreateBarangaySchema } from './dto/create-barangay.dto';
+import { UpdateBarangaySchema } from './dto/update-barangay.dto';
 
 jest.mock('@clerk/backend', () => ({ verifyToken: jest.fn() }));
 
 describe('Barangay code endpoints', () => {
   let app: INestApplication;
   const prisma = {
+    $transaction: jest.fn((cb: (tx: unknown) => Promise<unknown>) =>
+      cb(prisma),
+    ),
     user: {
       findUnique: jest.fn(({ where }: { where: { id: string } }) =>
         Promise.resolve(
@@ -27,6 +31,9 @@ describe('Barangay code endpoints', () => {
               : { role: 'operator', barangayId: 'b1' },
         ),
       ),
+    },
+    notification: {
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     barangay: {
       create: jest.fn(
@@ -40,9 +47,35 @@ describe('Barangay code endpoints', () => {
             createdAt: new Date('2026-10-10T00:00:00.000Z'),
           }),
       ),
+      delete: jest.fn().mockResolvedValue({ id: 'B-7K9P' }),
       findFirst: jest.fn().mockResolvedValue({ id: 'b1', name: 'Barangay 1' }),
-      findUnique: jest.fn().mockResolvedValue({ id: 'b1' }),
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'B-7K9P',
+          name: 'Barangay 181',
+          code: 'ABC123',
+          status: 'active',
+          createdAt: new Date('2026-10-10T00:00:00.000Z'),
+          _count: { users: 0, machines: 0 },
+        },
+      ]),
+      findUnique: jest.fn().mockResolvedValue({
+        id: 'B-7K9P',
+        name: 'Barangay 181',
+        code: 'ABC123',
+        status: 'active',
+        createdAt: new Date('2026-10-10T00:00:00.000Z'),
+        _count: { users: 0, machines: 0 },
+      }),
       findUniqueOrThrow: jest.fn().mockResolvedValue({ code: 'ABC123' }),
+      update: jest.fn().mockResolvedValue({
+        id: 'B-7K9P',
+        name: 'Barangay 181 Updated',
+        code: 'ABC123',
+        status: 'inactive',
+        createdAt: new Date('2026-10-10T00:00:00.000Z'),
+        _count: { users: 0, machines: 0 },
+      }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
   };
@@ -149,5 +182,52 @@ describe('Barangay code endpoints', () => {
       CreateBarangaySchema.safeParse({ name: 'B1', status: 'archived' })
         .success,
     ).toBe(false);
+  });
+
+  it('supports superadmin-only GET, GET :id, PATCH :id, and DELETE :id on /superadmin/barangays', async () => {
+    await request(app.getHttpServer()).get('/superadmin/barangays').expect(401);
+    await request(app.getHttpServer())
+      .get('/superadmin/barangays')
+      .auth('admin', { type: 'bearer' })
+      .expect(403);
+    await request(app.getHttpServer())
+      .patch('/superadmin/barangays/B-7K9P')
+      .auth('operator', { type: 'bearer' })
+      .send({ status: 'inactive' })
+      .expect(403);
+    await request(app.getHttpServer())
+      .delete('/superadmin/barangays/B-7K9P')
+      .auth('admin', { type: 'bearer' })
+      .expect(403);
+
+    const listRes = await request(app.getHttpServer())
+      .get('/superadmin/barangays')
+      .auth('superadmin', { type: 'bearer' })
+      .expect(200);
+    expect(listRes.body).toHaveLength(1);
+    expect(listRes.body[0].id).toBe('B-7K9P');
+
+    await request(app.getHttpServer())
+      .get('/superadmin/barangays/B-7K9P')
+      .auth('superadmin', { type: 'bearer' })
+      .expect(200);
+
+    prisma.barangay.findFirst.mockResolvedValueOnce(null);
+    const patchRes = await request(app.getHttpServer())
+      .patch('/superadmin/barangays/B-7K9P')
+      .auth('superadmin', { type: 'bearer' })
+      .send({ name: 'Barangay 181 Updated', status: 'inactive' })
+      .expect(200);
+    expect(patchRes.body.status).toBe('inactive');
+
+    await request(app.getHttpServer())
+      .delete('/superadmin/barangays/B-7K9P')
+      .auth('superadmin', { type: 'bearer' })
+      .expect(200, { id: 'B-7K9P', deleted: true });
+
+    expect(UpdateBarangaySchema.safeParse({}).success).toBe(false);
+    expect(UpdateBarangaySchema.safeParse({ status: 'archived' }).success).toBe(
+      false,
+    );
   });
 });

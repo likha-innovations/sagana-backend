@@ -1,0 +1,19 @@
+meta {
+  name: Get Barangay
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/superadmin/barangays/:id
+  body: none
+  auth: bearer
+}
+
+params:path {
+  id: B-7K9P
+}
+
+auth:bearer {
+  token: {{token}}
+}

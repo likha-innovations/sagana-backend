@@ -1,21 +1,32 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { BarangaysService } from './barangays.service';
-import { PrismaService } from '../../infrastructure/database/prisma.service';
 
 describe('Barangay codes', () => {
   const prisma = {
+    $transaction: jest.fn((cb: (tx: unknown) => Promise<unknown>) =>
+      cb(prisma),
+    ),
     user: { findUnique: jest.fn() },
+    notification: { deleteMany: jest.fn() },
     barangay: {
       create: jest.fn(),
+      delete: jest.fn(),
       findFirst: jest.fn(),
+      findMany: jest.fn(),
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
+      update: jest.fn(),
       updateMany: jest.fn(),
     },
   };
-  const service = new BarangaysService(prisma as unknown as PrismaService);
+  const service = new BarangaysService(prisma);
 
-  beforeEach(() => jest.resetAllMocks());
+  beforeEach(() => {
+    jest.resetAllMocks();
+    prisma.$transaction.mockImplementation(
+      (cb: (tx: unknown) => Promise<unknown>) => cb(prisma),
+    );
+  });
 
   it('normalizes mixed-case codes without losing leading zeroes', async () => {
     prisma.barangay.findFirst.mockResolvedValue({
@@ -157,5 +168,105 @@ describe('Barangay codes', () => {
       new ConflictException('Barangay name already exists'),
     );
     expect(prisma.barangay.create).not.toHaveBeenCalled();
+  });
+
+  it('lists and fetches barangays for superadmin with counts', async () => {
+    const row = {
+      id: 'B-7K9P',
+      name: 'Barangay 181',
+      code: 'ABC123',
+      status: 'active',
+      createdAt: new Date('2026-10-10T00:00:00.000Z'),
+      _count: { users: 2, machines: 1 },
+    };
+    prisma.barangay.findMany.mockResolvedValue([row]);
+    prisma.barangay.findUnique.mockResolvedValue(row);
+
+    const list = await service.listForSuperAdmin('active');
+    expect(prisma.barangay.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { status: 'active' } }),
+    );
+    expect(list).toEqual([
+      {
+        id: 'B-7K9P',
+        name: 'Barangay 181',
+        code: 'ABC123',
+        status: 'active',
+        createdAt: new Date('2026-10-10T00:00:00.000Z'),
+        userCount: 2,
+        machineCount: 1,
+      },
+    ]);
+
+    const one = await service.findOneForSuperAdmin('B-7K9P');
+    expect(one.userCount).toBe(2);
+
+    prisma.barangay.findUnique.mockResolvedValueOnce(null);
+    await expect(service.findOneForSuperAdmin('missing')).rejects.toThrow(
+      new NotFoundException('Barangay not found'),
+    );
+  });
+
+  it('updates barangay name and status and rejects duplicates', async () => {
+    prisma.barangay.findUnique.mockResolvedValue({ id: 'B-7K9P' });
+    prisma.barangay.findFirst.mockResolvedValue(null);
+    prisma.barangay.update.mockResolvedValue({
+      id: 'B-7K9P',
+      name: 'Barangay 181B',
+      code: 'ABC123',
+      status: 'inactive',
+      createdAt: new Date('2026-10-10T00:00:00.000Z'),
+      _count: { users: 0, machines: 0 },
+    });
+
+    const updated = await service.update('B-7K9P', {
+      name: 'Barangay 181B',
+      status: 'inactive',
+    });
+    expect(updated.name).toBe('Barangay 181B');
+    expect(updated.status).toBe('inactive');
+
+    prisma.barangay.findFirst.mockResolvedValueOnce({ id: 'brgy_176' });
+    await expect(
+      service.update('B-7K9P', { name: 'Barangay 176' }),
+    ).rejects.toThrow(new ConflictException('Barangay name already exists'));
+
+    prisma.barangay.findUnique.mockResolvedValueOnce(null);
+    await expect(
+      service.update('missing', { status: 'inactive' }),
+    ).rejects.toThrow(new NotFoundException('Barangay not found'));
+  });
+
+  it('hard-deletes empty barangays and blocks deletion when users or machines exist', async () => {
+    prisma.barangay.findUnique.mockResolvedValueOnce({
+      id: 'B-7K9P',
+      _count: { users: 0, machines: 0 },
+    });
+    await expect(service.remove('B-7K9P')).resolves.toEqual({
+      id: 'B-7K9P',
+      deleted: true,
+    });
+    expect(prisma.notification.deleteMany).toHaveBeenCalledWith({
+      where: { barangayId: 'B-7K9P' },
+    });
+    expect(prisma.barangay.delete).toHaveBeenCalledWith({
+      where: { id: 'B-7K9P' },
+    });
+
+    prisma.barangay.findUnique.mockResolvedValueOnce({
+      id: 'B-7K9P',
+      _count: { users: 1, machines: 0 },
+    });
+    await expect(service.remove('B-7K9P')).rejects.toThrow(
+      new ConflictException(
+        'Cannot delete barangay with assigned users or machines',
+      ),
+    );
+    expect(prisma.barangay.delete).toHaveBeenCalledTimes(1);
+
+    prisma.barangay.findUnique.mockResolvedValueOnce(null);
+    await expect(service.remove('missing')).rejects.toThrow(
+      new NotFoundException('Barangay not found'),
+    );
   });
 });

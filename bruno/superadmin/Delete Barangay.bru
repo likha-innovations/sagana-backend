@@ -1,0 +1,19 @@
+meta {
+  name: Delete Barangay
+  type: http
+  seq: 8
+}
+
+delete {
+  url: {{baseUrl}}/superadmin/barangays/:id
+  body: none
+  auth: bearer
+}
+
+params:path {
+  id: B-7K9P
+}
+
+auth:bearer {
+  token: {{token}}
+}
