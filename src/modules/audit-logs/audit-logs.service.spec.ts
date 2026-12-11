@@ -1,5 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { z } from 'zod/v4';
 import { AuditLogsService } from './audit-logs.service';
+import { AuditLogQuerySchema } from './dto/audit-log-query.dto';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
 import type { RequestUser } from '../../core/types/auth.types';
@@ -258,6 +260,35 @@ describe('AuditLogsService', () => {
           barangay: { id: 'brgy_1', name: 'Barangay 1' },
         }),
       ]);
+    });
+
+    it('parses from/to date strings into Date filters for Prisma', async () => {
+      await service.findAll(superAdminUser, {
+        from: '2026-12-01T00:00:00.000Z',
+        to: '2026-12-10T23:59:59.000Z',
+        limit: 50,
+        offset: 0,
+      });
+
+      expect(prisma.auditLog.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            createdAt: {
+              gte: new Date('2026-12-01T00:00:00.000Z'),
+              lte: new Date('2026-12-10T23:59:59.000Z'),
+            },
+          },
+        }),
+      );
+    });
+  });
+
+  describe('AuditLogQuerySchema', () => {
+    it('converts to JSON Schema for Swagger without throwing and rejects invalid dates', () => {
+      expect(() => z.toJSONSchema(AuditLogQuerySchema)).not.toThrow();
+      expect(AuditLogQuerySchema.safeParse({ from: 'not-a-date' }).success).toBe(
+        false,
+      );
     });
   });
 });
