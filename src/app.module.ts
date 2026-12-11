@@ -18,6 +18,7 @@ import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { BatchesModule } from './modules/batches/batches.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
+import { MethaneModule } from './modules/methane/methane.module';
 import { ZodValidationPipe } from 'nestjs-zod';
 
 @Module({
@@ -45,6 +46,7 @@ import { ZodValidationPipe } from 'nestjs-zod';
     NotificationsModule,
     WebhooksModule,
     AuditLogsModule,
+    MethaneModule,
   ],
   controllers: [AppController],
   providers: [

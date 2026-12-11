@@ -1,0 +1,24 @@
+meta {
+  name: Get Methane Emissions
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/emissions/methane
+  body: none
+  auth: bearer
+}
+
+params:query {
+  ~barangayId: brgy_176
+  ~machineId: M7K9P2X
+  ~status: completed
+  ~startDate: 2026-10-01T00:00:00.000Z
+  ~endDate: 2026-12-31T23:59:59.999Z
+  ~baseline: managed_landfill
+}
+
+auth:bearer {
+  token: {{token}}
+}
