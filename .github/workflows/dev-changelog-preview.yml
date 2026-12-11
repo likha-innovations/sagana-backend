@@ -1,0 +1,137 @@
+name: Dev Changelog & SemVer Preview
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+concurrency:
+  group: dev-changelog-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  preview-next-release:
+    name: Preview next release & changelog
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Compute projected SemVer & draft changelog
+        run: |
+          node -e '
+            const fs = require("fs");
+            const { execSync } = require("child_process");
+
+            const readJson = (cmd, fallbackPath) => {
+              try {
+                return JSON.parse(execSync(cmd, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+              } catch {
+                return JSON.parse(fs.readFileSync(fallbackPath, "utf8"));
+              }
+            };
+
+            const manifest = readJson("git show origin/main:.release-please-manifest.json", ".release-please-manifest.json");
+            const config = readJson("git show origin/main:release-please-config.json", "release-please-config.json");
+            const current = manifest["."] || "0.0.0";
+            const [maj, min, pat] = current.split(".").map(Number);
+
+            let range = "HEAD";
+            try {
+              const latestTag = execSync("git describe --tags --abbrev=0 --match \"v*\"", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+              if (latestTag) range = `${latestTag}..HEAD`;
+            } catch {
+              if (config["bootstrap-sha"]) {
+                range = `${config["bootstrap-sha"]}..HEAD`;
+              } else {
+                try {
+                  execSync("git rev-parse --verify origin/main", { stdio: "ignore" });
+                  range = "origin/main..HEAD";
+                } catch {}
+              }
+            }
+
+            const raw = execSync(
+              `git log ${range} --no-merges --format=%h%x1f%s%x1f%b%x1e`,
+              { encoding: "utf8" }
+            );
+
+            const entries = raw.split("\x1e").map((s) => s.trim()).filter(Boolean);
+            const groups = { breaking: [], feat: [], fix: [], perf: [], refactor: [], revert: [] };
+            let bump = "none";
+
+            for (const entry of entries) {
+              const [hash, subject = "", body = ""] = entry.split("\x1f");
+              const m = subject.match(/^([a-z]+)(\([^)]+\))?(!)?:\s*(.+)$/);
+              if (!m) continue;
+              const [, type, scope = "", bang, desc] = m;
+              const isBreaking = Boolean(bang) || /\bBREAKING[- ]CHANGE:/i.test(body);
+              const line = `- ${scope ? `**${scope.slice(1, -1)}:** ` : ""}${desc} (\`${hash}\`)`;
+
+              if (isBreaking) {
+                bump = "major";
+                groups.breaking.push(line);
+              }
+              if (type === "feat") {
+                if (bump !== "major") bump = "minor";
+                groups.feat.push(line);
+              } else if (type === "fix") {
+                if (bump === "none") bump = "patch";
+                groups.fix.push(line);
+              } else if (type === "perf") {
+                if (bump === "none") bump = "patch";
+                groups.perf.push(line);
+              } else if (type === "refactor") {
+                if (bump === "none") bump = "patch";
+                groups.refactor.push(line);
+              } else if (type === "revert") {
+                if (bump === "none") bump = "patch";
+                groups.revert.push(line);
+              }
+            }
+
+            let next = current;
+            if (bump === "major") next = `${maj + 1}.0.0`;
+            else if (bump === "minor") next = `${maj}.${min + 1}.0`;
+            else if (bump === "patch") next = `${maj}.${min}.${pat + 1}`;
+
+            const out = [
+              "## Projected Next Release (from `dev`)",
+              "",
+              "| Metric | Value |",
+              "|---|---|",
+              `| Current released version | \`${current}\` |`,
+              `| Detected bump | \`${bump}\` |`,
+              `| Projected next version | \`${next}\` |`,
+              `| Commits in range (\`${range}\`) | ${entries.length} |`,
+              "",
+            ];
+
+            const labels = [
+              ["breaking", "BREAKING CHANGES"],
+              ["feat", "Added"],
+              ["fix", "Fixed"],
+              ["perf", "Performance"],
+              ["refactor", "Changed"],
+              ["revert", "Reverted"],
+            ];
+            for (const [key, title] of labels) {
+              if (groups[key].length) {
+                out.push(`### ${title}`, ...groups[key], "");
+              }
+            }
+            if (bump === "none" && entries.length === 0) {
+              out.push("_No unreleased commits ahead of the last release._");
+            }
+
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join("\n") + "\n");
+          '
