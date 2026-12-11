@@ -26,7 +26,7 @@ describe('AuditLogsService', () => {
   beforeEach(async () => {
     prisma = {
       auditLog: {
-        create: jest.fn().mockResolvedValue({ id: 'al_123' }),
+        create: jest.fn().mockResolvedValue({ id: 'AD-4K9P2M7X' }),
         findMany: jest.fn().mockResolvedValue([]),
         count: jest.fn().mockResolvedValue(0),
       },
@@ -64,6 +64,9 @@ describe('AuditLogsService', () => {
 
       expect(prisma.auditLog.create).toHaveBeenCalledWith({
         data: {
+          id: expect.stringMatching(
+            /^AD-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/,
+          ),
           actorId: 'user_1',
           actorRole: 'operator',
           barangayId: 'brgy_1',
@@ -73,6 +76,28 @@ describe('AuditLogsService', () => {
           description: 'Created compost batch',
         },
       });
+    });
+
+    it('retries on P2002 unique constraint collision and succeeds without warning', async () => {
+      prisma.auditLog.create
+        .mockRejectedValueOnce(
+          Object.assign(new Error('P2002'), { code: 'P2002' }),
+        )
+        .mockResolvedValueOnce({ id: 'AD-8N3Q5R9W' });
+
+      await expect(
+        service.log({
+          actorId: 'user_1',
+          actorRole: 'admin',
+          barangayId: 'brgy_1',
+          action: 'machine.update',
+          entityType: 'machine',
+          description: 'Updated machine settings or automation',
+        }),
+      ).resolves.toBeUndefined();
+
+      expect(prisma.auditLog.create).toHaveBeenCalledTimes(2);
+      expect(logger.warn).not.toHaveBeenCalled();
     });
 
     it('swallows Prisma errors and logs a warning instead of throwing', async () => {
@@ -195,7 +220,7 @@ describe('AuditLogsService', () => {
     it('enriches active actors/barangays and preserves actorId when user is deleted', async () => {
       prisma.auditLog.findMany.mockResolvedValue([
         {
-          id: 'al_1',
+          id: 'AD-4K9P2M7X',
           actorId: 'user_deleted',
           actorRole: 'operator',
           barangayId: 'brgy_1',
@@ -205,7 +230,7 @@ describe('AuditLogsService', () => {
           description: 'Created compost batch',
         },
         {
-          id: 'al_2',
+          id: 'AD-8N3Q5R9W',
           actorId: 'user_active',
           actorRole: 'admin',
           barangayId: 'brgy_1',
@@ -242,13 +267,13 @@ describe('AuditLogsService', () => {
       );
       expect(result.items).toEqual([
         expect.objectContaining({
-          id: 'al_1',
+          id: 'AD-4K9P2M7X',
           actorId: 'user_deleted',
           actor: null,
           barangay: { id: 'brgy_1', name: 'Barangay 1' },
         }),
         expect.objectContaining({
-          id: 'al_2',
+          id: 'AD-8N3Q5R9W',
           actorId: 'user_active',
           actor: {
             id: 'user_active',
@@ -286,9 +311,9 @@ describe('AuditLogsService', () => {
   describe('AuditLogQuerySchema', () => {
     it('converts to JSON Schema for Swagger without throwing and rejects invalid dates', () => {
       expect(() => z.toJSONSchema(AuditLogQuerySchema)).not.toThrow();
-      expect(AuditLogQuerySchema.safeParse({ from: 'not-a-date' }).success).toBe(
-        false,
-      );
+      expect(
+        AuditLogQuerySchema.safeParse({ from: 'not-a-date' }).success,
+      ).toBe(false);
     });
   });
 });

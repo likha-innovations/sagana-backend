@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
+import { createWithUniqueIdRetry, generateId } from '../../core/utils/ids';
 import type { RequestUser } from '../../core/types/auth.types';
 import type { AuditLogQueryDto } from './dto/audit-log-query.dto';
 
@@ -25,20 +26,23 @@ export class AuditLogsService {
 
   async log(input: CreateAuditLogInput): Promise<void> {
     try {
-      await this.prisma.auditLog.create({
-        data: {
-          actorId: input.actorId ?? null,
-          actorRole: input.actorRole,
-          barangayId: input.barangayId ?? null,
-          action: input.action,
-          entityType: input.entityType,
-          entityId: input.entityId ?? null,
-          description: input.description,
-          ...(input.details !== undefined && input.details !== null
-            ? { details: input.details }
-            : {}),
-        },
-      });
+      await createWithUniqueIdRetry(() =>
+        this.prisma.auditLog.create({
+          data: {
+            id: generateId('AD-', 8),
+            actorId: input.actorId ?? null,
+            actorRole: input.actorRole,
+            barangayId: input.barangayId ?? null,
+            action: input.action,
+            entityType: input.entityType,
+            entityId: input.entityId ?? null,
+            description: input.description,
+            ...(input.details !== undefined && input.details !== null
+              ? { details: input.details }
+              : {}),
+          },
+        }),
+      );
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(

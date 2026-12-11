@@ -13,6 +13,10 @@ describe('ids utility', () => {
     const id = generateId('BRG', 6);
     expect(id).toMatch(/^BRG[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
     expect(generateId('NT', 8).slice(2)).toMatch(UNAMBIGUOUS_REGEX);
+
+    const auditId = generateId('AD-', 8);
+    expect(auditId).toMatch(/^AD-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/);
+    expect(auditId).not.toMatch(/[0O1IL]/);
   });
 
   it('generates CB<YYMM><6-char> batch IDs from the provided date', () => {
