@@ -1,0 +1,21 @@
+meta {
+  name: Create Barangay
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/superadmin/barangays
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "name": "Barangay 181"
+  }
+}
