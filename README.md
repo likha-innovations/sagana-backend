@@ -86,6 +86,22 @@ Machine registration and updates use camelCase fields such as `macAddress` and `
 | `pnpm run docs:dev` | Start the VitePress documentation server |
 | `pnpm run docs:build` | Build the documentation |
 
+## Releases, Tags & Conventional Commits
+
+`sagana-backend` uses **Conventional Commits** and **`release-please`** to automate versioning, `CHANGELOG.md`, and GitHub Tags/Releases:
+
+- **Collaborator workflow (`*` → `dev`):** Write Conventional Commits (`fix:` = patch, `feat:` = minor, `feat!:` / `BREAKING CHANGE:` = major), enforced locally by `.husky/commit-msg` and in CI by `ci.yml`. **Never** manually edit `CHANGELOG.md` or `package.json` version in feature PRs.
+- **Next-release preview on `dev`:** Pushes to `dev` run `dev-changelog-preview.yml` (read-only) to show the projected SemVer and draft changelog in GitHub Actions without committing to `dev`.
+- **Releasing to `main` (`dev` → `main` via Merge Commit):**
+  1. `release-please.yml` opens/updates a Release PR bumping `package.json` and `CHANGELOG.md`.
+  2. Merging the Release PR creates tag `vX.Y.Z` and a GitHub Release with the categorized changelog.
+  3. Syncs the release commit from `main` back to `dev`.
+
+### One-Time Setup Checklist
+
+1. Enable **"Allow GitHub Actions to create and approve pull requests"** in **GitHub Repo → Settings → Actions → General**.
+2. Fast-forward `dev` to `main` and always use **Merge Commit** (not Squash Merge) when merging `dev` → `main`.
+
 ## Sagana ecosystem
 
 - **sagana-mobile:** Operator mobile application.

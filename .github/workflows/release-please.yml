@@ -1,0 +1,70 @@
+name: Release Please & GitHub Tags
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-please-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    name: Release Please
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Run Release Please
+        id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  sync-dev:
+    name: Sync release commit to dev
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Fast-forward dev or open sync PR
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          git fetch origin main dev || true
+          if ! git show-ref --verify --quiet refs/remotes/origin/dev; then
+            echo "Remote branch 'dev' not found; skipping sync." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if git push origin origin/main:refs/heads/dev; then
+            echo "Fast-forwarded dev to main (${RELEASE_TAG})." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Direct fast-forward failed (dev has newer commits); opening sync PR."
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -B chore/sync-main-to-dev origin/main
+            git push -f origin chore/sync-main-to-dev
+
+            OPEN_PRS=$(gh pr list --base dev --head chore/sync-main-to-dev --state open --json number --jq 'length')
+            if [ "$OPEN_PRS" -eq 0 ]; then
+              gh pr create --base dev --head chore/sync-main-to-dev \
+                --title "chore(release): sync ${RELEASE_TAG} from main to dev" \
+                --body "Automated sync of release commit (${RELEASE_TAG}) from \`main\` back to \`dev\` so \`CHANGELOG.md\` and version files stay aligned."
+            fi
+          fi

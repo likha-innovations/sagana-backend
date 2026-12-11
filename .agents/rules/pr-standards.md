@@ -18,3 +18,5 @@
 ## 3. Enforcement
 - Never open a PR with an empty body, raw `--fill` commit dump, or non-conventional title.
 - Always follow the `create-pr` skill (`.agents/skills/create-pr/SKILL.md`) when drafting or opening pull requests.
+- Never manually edit `CHANGELOG.md` or `package.json` version in feature PRs; `release-please` computes SemVer and updates them automatically on `main`.
+- Always merge `dev` → `main` using a **Merge Commit** (never Squash Merge) so `release-please` reads every conventional commit.
