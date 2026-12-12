@@ -82,7 +82,7 @@
     "prettier": "^3.10.1",
     "prisma": "^7.9.1",
     "supertest": "^7.3.2",
-    "ts-jest": "^29.2.5",
+    "ts-jest": "^29.4.15",
     "ts-loader": "^9.5.2",
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
