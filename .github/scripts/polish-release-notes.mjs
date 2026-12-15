@@ -171,7 +171,7 @@ async function main() {
   const tag = (process.env.RELEASE_TAG || '').trim();
   const repo = (process.env.GITHUB_REPOSITORY || '').trim();
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  const model = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+  const model = (process.env.GEMINI_MODEL || 'gemini-flash-latest').trim();
 
   if (!dryRun && !tag) {
     console.warn('RELEASE_TAG is empty; skipping release notes polish.');
