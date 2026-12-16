@@ -895,8 +895,13 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
           };
           return tx.machine.update({
             where: { id: row.id },
-            data: { configuration: newConfig },
-            select: { id: true, barangayId: true, name: true, macAddress: true },
+            data: { configuration: newConfig as Prisma.InputJsonValue },
+            select: {
+              id: true,
+              barangayId: true,
+              name: true,
+              macAddress: true,
+            },
           });
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
@@ -906,7 +911,7 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
         await this.syncManualOverrideNotification(
           updatedMachine.id,
           updatedMachine.barangayId,
-          updatedMachine.name || machine.name || 'Machine',
+          updatedMachine.name || 'Machine',
           updatedMachine.macAddress || macAddress,
           configKey,
           command.payload.mode === 'manual',
@@ -984,7 +989,7 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
         }),
       );
 
-      this.telemetryGateway.broadcastNotification({
+      this.telemetryGateway.broadcastNotification(barangayId, {
         id: notif.id,
         barangayId,
         machineId,
@@ -1025,7 +1030,7 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    this.telemetryGateway.broadcastNotification({
+    this.telemetryGateway.broadcastNotification(barangayId, {
       id: matching[0].id,
       barangayId,
       machineId,
@@ -1034,7 +1039,7 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
       title: `${machineName}: Manual mode turned off`,
       message: '',
       metadata: { machineId, kind, active: false },
-      createdAt: now.toISOString(),
+      createdAt: new Date().toISOString(),
     });
   }
 
