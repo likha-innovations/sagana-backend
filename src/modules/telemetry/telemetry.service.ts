@@ -885,8 +885,10 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
           const newConfig = {
             ...currentConfig,
             [configKey]: {
-              ...((currentConfig[configKey] as Record<string, unknown> | null) ??
-                {}),
+              ...((currentConfig[configKey] as Record<
+                string,
+                unknown
+              > | null) ?? {}),
               ...command.payload,
               updatedAt: new Date().toISOString(),
             },
@@ -894,7 +896,7 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
           return tx.machine.update({
             where: { id: row.id },
             data: { configuration: newConfig },
-            select: { id: true, barangayId: true, name: true },
+            select: { id: true, barangayId: true, name: true, macAddress: true },
           });
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
@@ -905,6 +907,7 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
           updatedMachine.id,
           updatedMachine.barangayId,
           updatedMachine.name || machine.name || 'Machine',
+          updatedMachine.macAddress || macAddress,
           configKey,
           command.payload.mode === 'manual',
         );
@@ -929,10 +932,14 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
     machineId: string,
     barangayId: string | null,
     machineName: string,
+    macAddress: string,
     kind: 'aeration' | 'moisture',
     active: boolean,
   ) {
-    if (!barangayId || typeof this.prisma.notification?.findMany !== 'function') {
+    if (
+      !barangayId ||
+      typeof this.prisma.notification?.findMany !== 'function'
+    ) {
       return;
     }
 
@@ -967,7 +974,9 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
             metadata: {
               machineId,
               machineName,
+              macAddress,
               kind,
+              route: `/machines/${machineId}/${kind === 'moisture' ? 'moisture-settings' : 'aeration-settings'}`,
               active: true,
               persistent: true,
             },
@@ -990,24 +999,31 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (matching.length === 0) return;
-    const now = new Date();
-    await Promise.all(
-      matching.map((n) => {
-        const meta = (n.metadata as Record<string, unknown> | null) ?? {};
-        return this.prisma.notification.update({
-          where: { id: n.id },
-          data: {
-            isRead: true,
-            readAt: now,
-            metadata: {
-              ...meta,
-              active: false,
-              persistent: false,
+    const ids = matching.map((n) => n.id);
+    if (typeof this.prisma.notification?.deleteMany === 'function') {
+      await this.prisma.notification.deleteMany({
+        where: { id: { in: ids } },
+      });
+    } else {
+      const now = new Date();
+      await Promise.all(
+        matching.map((n) => {
+          const meta = (n.metadata as Record<string, unknown> | null) ?? {};
+          return this.prisma.notification.update({
+            where: { id: n.id },
+            data: {
+              isRead: true,
+              readAt: now,
+              metadata: {
+                ...meta,
+                active: false,
+                persistent: false,
+              },
             },
-          },
-        });
-      }),
-    );
+          });
+        }),
+      );
+    }
 
     this.telemetryGateway.broadcastNotification({
       id: matching[0].id,
