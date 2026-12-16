@@ -882,6 +882,9 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
 
           const currentConfig =
             (row.configuration as Record<string, unknown> | null) ?? {};
+          const payload = command.payload ?? {};
+          const isManual = payload.mode === 'manual';
+          const manualOn = isManual ? payload.manualOn === true : false;
           const newConfig = {
             ...currentConfig,
             [configKey]: {
@@ -889,7 +892,8 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
                 string,
                 unknown
               > | null) ?? {}),
-              ...command.payload,
+              ...payload,
+              manualOn,
               updatedAt: new Date().toISOString(),
             },
           };
@@ -915,6 +919,8 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
           updatedMachine.macAddress || macAddress,
           configKey,
           command.payload.mode === 'manual',
+          command.payload.mode === 'manual' &&
+            command.payload.manualOn === true,
         );
 
         this.telemetryGateway.broadcastMachineUpdated({
@@ -940,6 +946,7 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
     macAddress: string,
     kind: 'aeration' | 'moisture',
     active: boolean,
+    manualOn: boolean,
   ) {
     if (
       !barangayId ||
@@ -963,9 +970,43 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
     });
 
     if (active) {
-      if (matching.length > 0) return;
-
       const label = kind === 'aeration' ? 'Aeration' : 'Moisture management';
+      const stateText = manualOn ? 'ON' : 'OFF';
+      const actionText = manualOn ? 'Turn off' : 'Turn on';
+      const message = `${label} is in manual mode (${stateText}). Tap ${actionText} to toggle.`;
+      const metadataPayload = {
+        machineId,
+        machineName,
+        macAddress,
+        kind,
+        route: `/machines/${machineId}/${kind === 'moisture' ? 'moisture-settings' : 'aeration-settings'}`,
+        active: true,
+        manualOn,
+        persistent: true,
+      };
+
+      if (matching.length > 0) {
+        const updated = await this.prisma.notification.update({
+          where: { id: matching[0].id },
+          data: {
+            message,
+            metadata: metadataPayload,
+          },
+        });
+        this.telemetryGateway.broadcastNotification(barangayId, {
+          id: updated.id,
+          barangayId,
+          machineId,
+          type: updated.type,
+          severity: updated.severity,
+          title: updated.title,
+          message: updated.message,
+          metadata: metadataPayload,
+          createdAt: updated.createdAt.toISOString(),
+        });
+        return;
+      }
+
       const notif = await createWithUniqueIdRetry(() =>
         this.prisma.notification.create({
           data: {
@@ -975,16 +1016,8 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
             type: 'manual_override',
             severity: 'warning',
             title: `${machineName}: ${label} in manual mode`,
-            message: `${label} is running in manual mode. Tap Turn off to return to default mode.`,
-            metadata: {
-              machineId,
-              machineName,
-              macAddress,
-              kind,
-              route: `/machines/${machineId}/${kind === 'moisture' ? 'moisture-settings' : 'aeration-settings'}`,
-              active: true,
-              persistent: true,
-            },
+            message,
+            metadata: metadataPayload,
           },
         }),
       );
