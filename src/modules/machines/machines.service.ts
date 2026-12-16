@@ -672,10 +672,17 @@ export class MachinesService {
       }
     }
 
-    const aerationUntil =
-      dynamicUntil ||
-      (blowerMeta?.until as string) ||
-      (blowerRunning ? '10 min' : '5 min');
+    const configObj =
+      (machine.configuration as Record<string, Record<string, unknown>> | null) ??
+      {};
+    const isAerationManual = configObj.aeration?.mode === 'manual';
+    const isMoistureManual = configObj.moisture?.mode === 'manual';
+
+    const aerationUntil = isAerationManual
+      ? '--'
+      : dynamicUntil ||
+        (blowerMeta?.until as string) ||
+        (blowerRunning ? '10 min' : '5 min');
 
     const aerationUpdatedAtMs =
       typeof liveStatePayload?.aerationUpdatedAt === 'string'
@@ -698,12 +705,13 @@ export class MachinesService {
           : nowMs;
 
     const targetEndTime =
-      remainingMs !== null && remainingMs > 0
+      !isAerationManual && remainingMs !== null && remainingMs > 0
         ? new Date(baseTimestampMs + remainingMs).toISOString()
         : null;
 
-    const sprinklerUntil =
-      (sprinklerMeta?.until as string) || (pumpRunning ? '60%' : '45%');
+    const sprinklerUntil = isMoistureManual
+      ? '--'
+      : (sprinklerMeta?.until as string) || (pumpRunning ? '60%' : '45%');
 
     return {
       machineId: machine.id,
@@ -727,14 +735,18 @@ export class MachinesService {
       automations: [
         {
           kind: 'aeration' as const,
-          enabled: blowerRunning,
+          enabled: isAerationManual
+            ? configObj.aeration?.manualOn === true
+            : blowerRunning,
           until: aerationUntil,
           targetEndTime,
-          remainingMs,
+          remainingMs: isAerationManual ? null : remainingMs,
         },
         {
           kind: 'sprinkler' as const,
-          enabled: pumpRunning,
+          enabled: isMoistureManual
+            ? configObj.moisture?.manualOn === true
+            : pumpRunning,
           until: sprinklerUntil,
         },
       ],
