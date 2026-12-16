@@ -112,6 +112,13 @@ export class NotificationsService {
       throw new NotFoundException('Notification not found');
     }
 
+    const meta = notification.metadata as Record<string, unknown> | null;
+    if (notification.type === 'manual_override' && meta?.active === true) {
+      throw new BadRequestException(
+        'Cannot clear an active manual override notification. Turn off manual mode first.',
+      );
+    }
+
     await this.prisma.notification.update({
       where: { id },
       data: {
@@ -135,10 +142,15 @@ export class NotificationsService {
     const result = await this.prisma.notification.updateMany({
       where: {
         ...(scope.barangayId ? { barangayId: scope.barangayId } : {}),
-        NOT: {
-          type: 'automation',
-          severity: { not: 'critical' },
-        },
+        NOT: [
+          {
+            type: 'automation',
+            severity: { not: 'critical' },
+          },
+          {
+            type: 'manual_override',
+          },
+        ],
         isRead: false,
       },
       data: {

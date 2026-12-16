@@ -319,6 +319,24 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
           );
         }
 
+        const moistureConfig = (
+          machine.configuration as Record<string, unknown> | null
+        )?.moisture as Record<string, unknown> | undefined;
+        if (
+          isOnline &&
+          moistureConfig &&
+          Object.keys(moistureConfig).length > 0
+        ) {
+          await this.mqttService.publish(
+            `sagana/devices/${macAddress}/commands`,
+            { action: 'MOISTURE_CONFIG', payload: moistureConfig },
+          );
+          this.logger.log(
+            `📡 [Device Twin] Pushed MOISTURE_CONFIG to ${macAddress} on reconnect`,
+            TelemetryService.name,
+          );
+        }
+
         // Device Twin: sync active batch state so firmware only publishes telemetry when composting
         if (isOnline) {
           const hasActiveBatch = (machine.batches?.length ?? 0) > 0;
@@ -844,12 +862,15 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
     );
 
     // Device Twin: Persist actuator configuration changes to database atomically
-    if (command.action === 'AERATION_CONFIG' && command.payload) {
+    const isAerationConfig = command.action === 'AERATION_CONFIG';
+    const isMoistureConfig = command.action === 'MOISTURE_CONFIG';
+    if ((isAerationConfig || isMoistureConfig) && command.payload) {
+      const configKey = isAerationConfig ? 'aeration' : 'moisture';
       const updatedMachine = await this.prisma.$transaction(
         async (tx) => {
           // Serialize merges for this machine; a lock failure rejects the
           // request without retrying the command already published to MQTT.
-          const [machine] = await tx.$queryRaw<
+          const [row] = await tx.$queryRaw<
             { id: string; configuration: Prisma.JsonValue }[]
           >`
             SELECT "machine_id" AS id, "configuration"
@@ -857,29 +878,37 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
             WHERE "mac_address" = ${macAddress}
             FOR UPDATE
           `;
-          if (!machine) return null;
+          if (!row) return null;
 
           const currentConfig =
-            (machine.configuration as Record<string, unknown> | null) ?? {};
+            (row.configuration as Record<string, unknown> | null) ?? {};
           const newConfig = {
             ...currentConfig,
-            aeration: {
-              ...((currentConfig.aeration as Record<string, unknown> | null) ??
+            [configKey]: {
+              ...((currentConfig[configKey] as Record<string, unknown> | null) ??
                 {}),
               ...command.payload,
               updatedAt: new Date().toISOString(),
             },
           };
           return tx.machine.update({
-            where: { id: machine.id },
+            where: { id: row.id },
             data: { configuration: newConfig },
-            select: { id: true, barangayId: true },
+            select: { id: true, barangayId: true, name: true },
           });
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
       );
 
       if (updatedMachine) {
+        await this.syncManualOverrideNotification(
+          updatedMachine.id,
+          updatedMachine.barangayId,
+          updatedMachine.name || machine.name || 'Machine',
+          configKey,
+          command.payload.mode === 'manual',
+        );
+
         this.telemetryGateway.broadcastMachineUpdated({
           machineId: updatedMachine.id,
           barangayId: updatedMachine.barangayId,
@@ -894,6 +923,103 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
       action: command.action,
       timestamp: new Date().toISOString(),
     };
+  }
+
+  private async syncManualOverrideNotification(
+    machineId: string,
+    barangayId: string | null,
+    machineName: string,
+    kind: 'aeration' | 'moisture',
+    active: boolean,
+  ) {
+    if (!barangayId || typeof this.prisma.notification?.findMany !== 'function') {
+      return;
+    }
+
+    const existing = await this.prisma.notification.findMany({
+      where: {
+        machineId,
+        type: 'manual_override',
+        isRead: false,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const matching = existing.filter((n) => {
+      const meta = n.metadata as Record<string, unknown> | null;
+      return meta?.kind === kind;
+    });
+
+    if (active) {
+      if (matching.length > 0) return;
+
+      const label = kind === 'aeration' ? 'Aeration' : 'Moisture management';
+      const notif = await createWithUniqueIdRetry(() =>
+        this.prisma.notification.create({
+          data: {
+            id: generateId('NT'),
+            barangayId,
+            machineId,
+            type: 'manual_override',
+            severity: 'warning',
+            title: `${machineName}: ${label} in manual mode`,
+            message: `${label} is running in manual mode. Tap Turn off to return to default mode.`,
+            metadata: {
+              machineId,
+              machineName,
+              kind,
+              active: true,
+              persistent: true,
+            },
+          },
+        }),
+      );
+
+      this.telemetryGateway.broadcastNotification({
+        id: notif.id,
+        barangayId,
+        machineId,
+        type: notif.type,
+        severity: notif.severity,
+        title: notif.title,
+        message: notif.message,
+        metadata: (notif.metadata as Record<string, unknown>) ?? {},
+        createdAt: notif.createdAt.toISOString(),
+      });
+      return;
+    }
+
+    if (matching.length === 0) return;
+    const now = new Date();
+    await Promise.all(
+      matching.map((n) => {
+        const meta = (n.metadata as Record<string, unknown> | null) ?? {};
+        return this.prisma.notification.update({
+          where: { id: n.id },
+          data: {
+            isRead: true,
+            readAt: now,
+            metadata: {
+              ...meta,
+              active: false,
+              persistent: false,
+            },
+          },
+        });
+      }),
+    );
+
+    this.telemetryGateway.broadcastNotification({
+      id: matching[0].id,
+      barangayId,
+      machineId,
+      type: 'manual_override_cleared',
+      severity: 'info',
+      title: `${machineName}: Manual mode turned off`,
+      message: '',
+      metadata: { machineId, kind, active: false },
+      createdAt: now.toISOString(),
+    });
   }
 
   private formatAutomationTitle(

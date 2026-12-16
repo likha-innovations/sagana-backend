@@ -182,10 +182,15 @@ describe('NotificationsService', () => {
       expect(notification.updateMany).toHaveBeenCalledWith({
         where: {
           barangayId: 'brgy_1',
-          NOT: {
-            type: 'automation',
-            severity: { not: 'critical' },
-          },
+          NOT: [
+            {
+              type: 'automation',
+              severity: { not: 'critical' },
+            },
+            {
+              type: 'manual_override',
+            },
+          ],
           isRead: false,
         },
         data: expect.objectContaining({
