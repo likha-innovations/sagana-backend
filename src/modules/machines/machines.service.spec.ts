@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { LoggerService } from '../../core/logger/logger.service';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
@@ -10,21 +10,35 @@ describe('MachinesService', () => {
   let service: MachinesService;
   let prisma: {
     user: { findUnique: jest.Mock };
-    machine: { findFirst: jest.Mock; update: jest.Mock };
+    barangay: { findUnique: jest.Mock };
+    machine: {
+      findMany: jest.Mock;
+      findFirst: jest.Mock;
+      findUnique: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+    };
     compostBatch: { findFirst: jest.Mock };
     sensorReading: { findFirst: jest.Mock };
     notification: { findFirst: jest.Mock };
   };
   let logger: { log: jest.Mock; warn: jest.Mock; error: jest.Mock };
   let mqttService: { publish: jest.Mock };
-  let telemetryGateway: { broadcastMachineRemoved: jest.Mock };
+  let telemetryGateway: {
+    broadcastMachineRemoved: jest.Mock;
+    broadcastMachineAdded: jest.Mock;
+  };
 
   beforeEach(async () => {
     prisma = {
       user: {
         findUnique: jest.fn().mockResolvedValue({ barangayId: 'brgy_1' }),
       },
+      barangay: {
+        findUnique: jest.fn(),
+      },
       machine: {
+        findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue({
           id: 'M123456',
           barangayId: 'brgy_1',
@@ -32,6 +46,8 @@ describe('MachinesService', () => {
           name: 'Composter 1',
           removedAt: null,
         }),
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
         update: jest.fn().mockResolvedValue({
           id: 'M123456',
           barangayId: 'brgy_1',
@@ -45,7 +61,10 @@ describe('MachinesService', () => {
     };
     logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
     mqttService = { publish: jest.fn().mockResolvedValue(undefined) };
-    telemetryGateway = { broadcastMachineRemoved: jest.fn() };
+    telemetryGateway = {
+      broadcastMachineRemoved: jest.fn(),
+      broadcastMachineAdded: jest.fn(),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -149,6 +168,121 @@ describe('MachinesService', () => {
           targetEndTime: '2026-12-10T08:05:00.000Z',
         }),
       );
+    });
+  });
+
+  describe('findAll and registerForSuperAdmin', () => {
+    it('findAll includes barangay and formats registeredBy/allocatedBy fullName', async () => {
+      prisma.machine.findMany.mockResolvedValueOnce([
+        {
+          id: 'M123',
+          barangayId: 'brgy_1',
+          macAddress: 'AA:BB:CC:DD:EE:FF',
+          name: 'SAGANA-EEFF',
+          status: 'offline',
+          barangay: { id: 'brgy_1', name: 'Barangay 176' },
+          registeredBy: null,
+          allocatedBy: {
+            id: 'super_1',
+            firstName: 'Super',
+            lastName: 'Admin',
+            email: 'super@example.com',
+          },
+        },
+      ]);
+
+      const res = await service.findAll({
+        id: 'super_1',
+        role: 'superadmin',
+        barangayId: null,
+        status: 'active',
+      });
+
+      expect(res[0]).toEqual(
+        expect.objectContaining({
+          barangay: { id: 'brgy_1', name: 'Barangay 176' },
+          registeredBy: null,
+          allocatedBy: {
+            id: 'super_1',
+            firstName: 'Super',
+            lastName: 'Admin',
+            email: 'super@example.com',
+            fullName: 'Super Admin',
+          },
+        }),
+      );
+    });
+
+    it('registerForSuperAdmin creates machine, sets allocatedById, and broadcasts', async () => {
+      prisma.barangay.findUnique.mockResolvedValueOnce({
+        id: 'brgy_176',
+        name: 'Barangay 176',
+      });
+      prisma.machine.findUnique.mockResolvedValueOnce(null);
+      prisma.machine.create.mockResolvedValueOnce({
+        id: 'M999999',
+        barangayId: 'brgy_176',
+        macAddress: 'AA:BB:CC:DD:EE:FF',
+        name: 'SAGANA-EEFF',
+        wifiSsid: null,
+        status: 'offline',
+        createdAt: new Date('2026-12-17T06:00:00.000Z'),
+        barangay: { id: 'brgy_176', name: 'Barangay 176' },
+        registeredBy: null,
+        allocatedBy: {
+          id: 'super_1',
+          firstName: 'Super',
+          lastName: 'Admin',
+          email: 'super@example.com',
+        },
+      });
+
+      const res = await service.registerForSuperAdmin('super_1', {
+        macAddress: 'AA:BB:CC:DD:EE:FF',
+        barangayId: 'brgy_176',
+      });
+
+      expect(prisma.machine.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            barangayId: 'brgy_176',
+            macAddress: 'AA:BB:CC:DD:EE:FF',
+            allocatedById: 'super_1',
+          }),
+        }),
+      );
+      expect(telemetryGateway.broadcastMachineAdded).toHaveBeenCalledTimes(1);
+      expect(res.barangay).toEqual({ id: 'brgy_176', name: 'Barangay 176' });
+      expect(res.allocatedBy?.fullName).toBe('Super Admin');
+    });
+
+    it('registerForSuperAdmin throws 404 when barangay does not exist', async () => {
+      prisma.barangay.findUnique.mockResolvedValueOnce(null);
+
+      await expect(
+        service.registerForSuperAdmin('super_1', {
+          macAddress: 'AA:BB:CC:DD:EE:FF',
+          barangayId: 'missing_brgy',
+        }),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('registerForSuperAdmin throws 409 when active machine MAC already exists', async () => {
+      prisma.barangay.findUnique.mockResolvedValueOnce({
+        id: 'brgy_176',
+        name: 'Barangay 176',
+      });
+      prisma.machine.findUnique.mockResolvedValueOnce({
+        id: 'M_EXISTING',
+        removedAt: null,
+      });
+
+      await expect(
+        service.registerForSuperAdmin('super_1', {
+          macAddress: 'AA:BB:CC:DD:EE:FF',
+          barangayId: 'brgy_176',
+        }),
+      ).rejects.toThrow(ConflictException);
     });
   });
 });

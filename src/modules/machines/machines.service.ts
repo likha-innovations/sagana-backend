@@ -17,8 +17,53 @@ import {
 } from '../telemetry/sensor-payload.util';
 import { TelemetryGateway } from '../telemetry/telemetry.gateway';
 import type { RegisterMachineDto } from './dto/register-machine.dto';
+import type { SuperadminRegisterMachineDto } from './dto/superadmin-register-machine.dto';
 import type { UpdateMachineDto } from './dto/update-machine.dto';
 import type { AutomationLogsQueryDto } from './dto/automation-logs-query.dto';
+
+const machineUserSelect = {
+  id: true,
+  firstName: true,
+  lastName: true,
+  email: true,
+} as const;
+
+const machineInclude = {
+  barangay: { select: { id: true, name: true } },
+  registeredBy: { select: machineUserSelect },
+  allocatedBy: { select: machineUserSelect },
+} as const;
+
+type MachineUserRef = {
+  id: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  email?: string | null;
+} | null;
+
+function presentUserRef(ref?: MachineUserRef) {
+  if (!ref) return null;
+  const fullName =
+    [ref.firstName, ref.lastName].filter(Boolean).join(' ') || null;
+  return { ...ref, fullName };
+}
+
+function presentMachine<
+  T extends {
+    registeredBy?: MachineUserRef;
+    allocatedBy?: MachineUserRef;
+  },
+>(machine: T) {
+  return {
+    ...machine,
+    ...(machine.registeredBy !== undefined
+      ? { registeredBy: presentUserRef(machine.registeredBy) }
+      : {}),
+    ...(machine.allocatedBy !== undefined
+      ? { allocatedBy: presentUserRef(machine.allocatedBy) }
+      : {}),
+  };
+}
 
 function getEventTypeAliases(type: string): string[] {
   switch (type) {
@@ -66,9 +111,14 @@ export class MachinesService {
         ...(scope.barangayId ? { barangayId: scope.barangayId } : {}),
         removedAt: null,
       },
+      include: machineInclude,
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
-    return Promise.all(machines.map((m) => this.attachLatestReadings(m)));
+    return Promise.all(
+      machines.map(async (m) =>
+        presentMachine(await this.attachLatestReadings(m)),
+      ),
+    );
   }
 
   async findOne(userOrId: string | RequestUser, id: string) {
@@ -81,10 +131,11 @@ export class MachinesService {
               ...(scope.barangayId ? { barangayId: scope.barangayId } : {}),
               removedAt: null,
             },
+            include: machineInclude,
           })
         : null;
     if (!machine) throw new NotFoundException('Machine not found');
-    return this.attachLatestReadings(machine);
+    return presentMachine(await this.attachLatestReadings(machine));
   }
 
   private async attachLatestReadings<T extends { id: string }>(
@@ -281,6 +332,7 @@ export class MachinesService {
           name: trimmedName || defaultName,
           wifiSsid: dto.wifiSsid,
           status: 'offline',
+          registeredById: userId,
         },
       }),
     );
@@ -303,6 +355,75 @@ export class MachinesService {
     );
 
     return machine;
+  }
+
+  async registerForSuperAdmin(
+    actorUserId: string,
+    dto: SuperadminRegisterMachineDto,
+  ) {
+    const barangay = await this.prisma.barangay.findUnique({
+      where: { id: dto.barangayId },
+      select: { id: true, name: true },
+    });
+    if (!barangay) {
+      throw new NotFoundException('Barangay not found');
+    }
+
+    const existing = await this.prisma.machine.findUnique({
+      where: { macAddress: dto.macAddress },
+    });
+
+    if (existing && existing.removedAt === null) {
+      throw new ConflictException(
+        'Machine with this MAC address is already registered',
+      );
+    }
+
+    const defaultName = `SAGANA-${dto.macAddress.replace(/[:-]/g, '').slice(-4).toUpperCase()}`;
+
+    const machine = existing
+      ? await this.prisma.machine.update({
+          where: { id: existing.id },
+          data: {
+            barangayId: barangay.id,
+            removedAt: null,
+            status: 'offline',
+            allocatedById: actorUserId,
+          },
+          include: machineInclude,
+        })
+      : await createWithUniqueIdRetry(() =>
+          this.prisma.machine.create({
+            data: {
+              id: generateId('M'),
+              barangayId: barangay.id,
+              macAddress: dto.macAddress,
+              name: defaultName,
+              status: 'offline',
+              allocatedById: actorUserId,
+            },
+            include: machineInclude,
+          }),
+        );
+
+    if (this.telemetryGateway) {
+      this.telemetryGateway.broadcastMachineAdded({
+        machineId: machine.id,
+        name: machine.name,
+        macAddress: machine.macAddress,
+        barangayId: machine.barangayId,
+        wifiSsid: machine.wifiSsid,
+        status: machine.status,
+        createdAt: machine.createdAt.toISOString(),
+      });
+    }
+
+    this.logger.log(
+      `Machine registered and allocated by superadmin: id=${machine.id}`,
+      MachinesService.name,
+    );
+
+    return presentMachine(machine);
   }
 
   async getAutomationLogs(
