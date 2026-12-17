@@ -479,6 +479,136 @@ export class UsersService {
     return admins.map(presentUser);
   }
 
+  async updateAdmin(
+    adminId: string,
+    data: { firstName: string; lastName: string },
+  ) {
+    const admin = await this.prisma.user.findFirst({
+      where: { id: adminId, role: 'admin' },
+      select: { id: true },
+    });
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
+
+    return this.applyProfileUpdate(adminId, {
+      firstName: data.firstName,
+      lastName: data.lastName,
+    });
+  }
+
+  async updateAdminStatus(adminId: string, status: 'active' | 'suspended') {
+    const admin = await this.prisma.user.findFirst({
+      where: { id: adminId, role: 'admin' },
+      select: { id: true },
+    });
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: adminId },
+      data: {
+        status,
+        archivedAt: status === 'suspended' ? new Date() : null,
+      },
+      include: { barangay: barangayProfile },
+    });
+
+    if (process.env.CLERK_SECRET_KEY && !adminId.startsWith('dev_')) {
+      const clerk = createClerkClient({
+        secretKey: process.env.CLERK_SECRET_KEY,
+      });
+      try {
+        const clerkUser = await clerk.users.getUser(adminId);
+        await clerk.users.updateUser(adminId, {
+          publicMetadata: {
+            ...(clerkUser.publicMetadata ?? {}),
+            status,
+          },
+        });
+      } catch (err) {
+        this.logger.warn(
+          `Failed to sync admin status to Clerk for ${adminId}: ${err}`,
+          UsersService.name,
+        );
+      }
+
+      if (status === 'suspended') {
+        await this.revokeActiveClerkSessions(clerk, adminId);
+      }
+    }
+
+    return presentUser(updated);
+  }
+
+  async resetAdminPassword(adminId: string) {
+    const admin = await this.prisma.user.findFirst({
+      where: { id: adminId, role: 'admin' },
+      include: { barangay: barangayProfile },
+    });
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
+
+    const temporaryPassword = `${randomBytes(9).toString('base64url')}!A1`;
+
+    if (process.env.CLERK_SECRET_KEY && !adminId.startsWith('dev_')) {
+      const clerk = createClerkClient({
+        secretKey: process.env.CLERK_SECRET_KEY,
+      });
+      const clerkUser = await clerk.users.getUser(adminId);
+      await clerk.users.updateUser(adminId, {
+        password: temporaryPassword,
+        publicMetadata: {
+          ...(clerkUser.publicMetadata ?? {}),
+          status: 'pending',
+        },
+      });
+      await this.revokeActiveClerkSessions(clerk, adminId);
+    }
+
+    await this.prisma.user.update({
+      where: { id: adminId },
+      data: { status: 'pending' },
+    });
+
+    const emailSent = await this.sendAdminInviteEmail(
+      admin.email,
+      temporaryPassword,
+      admin.barangay?.name ?? 'your barangay',
+      admin.firstName ?? undefined,
+    );
+
+    return {
+      emailSent,
+      temporaryPassword,
+    };
+  }
+
+  private async revokeActiveClerkSessions(
+    clerk: ReturnType<typeof createClerkClient>,
+    userId: string,
+  ) {
+    if (!clerk.sessions?.getSessionList || !clerk.sessions?.revokeSession) {
+      return;
+    }
+    try {
+      const list = await clerk.sessions.getSessionList({
+        userId,
+        status: 'active',
+      });
+      await Promise.all(
+        (list?.data ?? []).map((s) => clerk.sessions.revokeSession(s.id)),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Failed to revoke active Clerk sessions for ${userId}: ${err}`,
+        UsersService.name,
+      );
+    }
+  }
+
   async deleteAdmin(adminId: string) {
     const result = await this.cascadeDeleteAdmin(adminId, true);
 

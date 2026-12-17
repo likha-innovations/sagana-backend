@@ -1271,4 +1271,226 @@ describe('UsersService', () => {
       }
     });
   });
+
+  describe('superadmin admin management', () => {
+    it('updateAdmin updates Postgres and syncs firstName/lastName to Clerk', async () => {
+      const prevSecret = process.env.CLERK_SECRET_KEY;
+      process.env.CLERK_SECRET_KEY = 'sk_test_123';
+      const updateUser = jest.fn().mockResolvedValue({});
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { updateUser },
+      } as never);
+
+      prismaService.user.findFirst.mockResolvedValue({ id: 'user_admin_1' });
+      prismaService.user.update.mockResolvedValue({
+        id: 'user_admin_1',
+        role: 'admin',
+        firstName: 'Ana',
+        lastName: 'Reyes',
+        email: 'ana@example.com',
+      });
+
+      try {
+        const res = await service.updateAdmin('user_admin_1', {
+          firstName: 'Ana',
+          lastName: 'Reyes',
+        });
+
+        expect(prismaService.user.findFirst).toHaveBeenCalledWith({
+          where: { id: 'user_admin_1', role: 'admin' },
+          select: { id: true },
+        });
+        expect(updateUser).toHaveBeenCalledWith('user_admin_1', {
+          firstName: 'Ana',
+          lastName: 'Reyes',
+        });
+        expect(res.fullName).toBe('Ana Reyes');
+      } finally {
+        if (prevSecret === undefined) {
+          delete process.env.CLERK_SECRET_KEY;
+        } else {
+          process.env.CLERK_SECRET_KEY = prevSecret;
+        }
+      }
+    });
+
+    it('updateAdmin throws NotFoundException when admin does not exist', async () => {
+      prismaService.user.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.updateAdmin('missing_admin', {
+          firstName: 'Ana',
+          lastName: 'Reyes',
+        }),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('updateAdminStatus suspends admin, sets archivedAt, syncs Clerk, and revokes sessions', async () => {
+      const prevSecret = process.env.CLERK_SECRET_KEY;
+      process.env.CLERK_SECRET_KEY = 'sk_test_123';
+      const getUser = jest.fn().mockResolvedValue({
+        publicMetadata: { role: 'admin', barangayId: 'brgy_176' },
+      });
+      const updateUser = jest.fn().mockResolvedValue({});
+      const getSessionList = jest.fn().mockResolvedValue({
+        data: [{ id: 'sess_1' }, { id: 'sess_2' }],
+      });
+      const revokeSession = jest.fn().mockResolvedValue({});
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { getUser, updateUser },
+        sessions: { getSessionList, revokeSession },
+      } as never);
+
+      prismaService.user.findFirst.mockResolvedValue({ id: 'user_admin_1' });
+      prismaService.user.update.mockResolvedValue({
+        id: 'user_admin_1',
+        role: 'admin',
+        status: 'suspended',
+        archivedAt: new Date('2026-12-17T06:00:00.000Z'),
+        firstName: 'Ana',
+        lastName: 'Reyes',
+      });
+
+      try {
+        const res = await service.updateAdminStatus(
+          'user_admin_1',
+          'suspended',
+        );
+
+        expect(prismaService.user.update).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: { id: 'user_admin_1' },
+            data: {
+              status: 'suspended',
+              archivedAt: expect.any(Date),
+            },
+          }),
+        );
+        expect(updateUser).toHaveBeenCalledWith('user_admin_1', {
+          publicMetadata: {
+            role: 'admin',
+            barangayId: 'brgy_176',
+            status: 'suspended',
+          },
+        });
+        expect(revokeSession).toHaveBeenCalledTimes(2);
+        expect(res.status).toBe('suspended');
+      } finally {
+        if (prevSecret === undefined) {
+          delete process.env.CLERK_SECRET_KEY;
+        } else {
+          process.env.CLERK_SECRET_KEY = prevSecret;
+        }
+      }
+    });
+
+    it('updateAdminStatus restores admin and clears archivedAt', async () => {
+      const prevSecret = process.env.CLERK_SECRET_KEY;
+      delete process.env.CLERK_SECRET_KEY;
+
+      prismaService.user.findFirst.mockResolvedValue({ id: 'user_admin_1' });
+      prismaService.user.update.mockResolvedValue({
+        id: 'user_admin_1',
+        role: 'admin',
+        status: 'active',
+        archivedAt: null,
+        firstName: 'Ana',
+        lastName: 'Reyes',
+      });
+
+      try {
+        const res = await service.updateAdminStatus('user_admin_1', 'active');
+
+        expect(prismaService.user.update).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: { status: 'active', archivedAt: null },
+          }),
+        );
+        expect(res.archivedAt).toBeNull();
+      } finally {
+        if (prevSecret !== undefined) {
+          process.env.CLERK_SECRET_KEY = prevSecret;
+        }
+      }
+    });
+
+    it('resetAdminPassword updates Clerk, sets status pending, and sends email', async () => {
+      const prevSecret = process.env.CLERK_SECRET_KEY;
+      const prevResend = process.env.RESEND_API_KEY;
+      process.env.CLERK_SECRET_KEY = 'sk_test_123';
+      delete process.env.RESEND_API_KEY;
+
+      const getUser = jest.fn().mockResolvedValue({
+        publicMetadata: {
+          role: 'admin',
+          barangayId: 'brgy_176',
+          status: 'active',
+        },
+      });
+      const updateUser = jest.fn().mockResolvedValue({});
+      const getSessionList = jest.fn().mockResolvedValue({ data: [] });
+      const revokeSession = jest.fn();
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { getUser, updateUser },
+        sessions: { getSessionList, revokeSession },
+      } as never);
+
+      prismaService.user.findFirst.mockResolvedValue({
+        id: 'user_admin_1',
+        email: 'ana@example.com',
+        firstName: 'Ana',
+        role: 'admin',
+        barangay: { id: 'brgy_176', name: 'Barangay 176' },
+      });
+      prismaService.user.update.mockResolvedValue({
+        id: 'user_admin_1',
+        status: 'pending',
+      });
+      jest.spyOn(emailModule, 'buildAdminInviteEmail').mockReturnValue({
+        subject: 'Invite',
+        html: '<p>Invite</p>',
+        text: 'Invite',
+      });
+
+      try {
+        const res = await service.resetAdminPassword('user_admin_1');
+
+        expect(updateUser).toHaveBeenCalledWith('user_admin_1', {
+          password: expect.any(String),
+          publicMetadata: {
+            role: 'admin',
+            barangayId: 'brgy_176',
+            status: 'pending',
+          },
+        });
+        expect(prismaService.user.update).toHaveBeenCalledWith({
+          where: { id: 'user_admin_1' },
+          data: { status: 'pending' },
+        });
+        expect(res).toEqual({
+          emailSent: false,
+          temporaryPassword: expect.any(String),
+        });
+      } finally {
+        if (prevSecret === undefined) {
+          delete process.env.CLERK_SECRET_KEY;
+        } else {
+          process.env.CLERK_SECRET_KEY = prevSecret;
+        }
+        if (prevResend !== undefined) {
+          process.env.RESEND_API_KEY = prevResend;
+        }
+      }
+    });
+
+    it('resetAdminPassword throws NotFoundException when admin is missing', async () => {
+      prismaService.user.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.resetAdminPassword('missing_admin'),
+      ).rejects.toMatchObject({
+        status: 404,
+      });
+    });
+  });
 });
