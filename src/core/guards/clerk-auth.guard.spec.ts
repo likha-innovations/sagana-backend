@@ -1,4 +1,8 @@
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import {
+  ExecutionContext,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ClerkAuthGuard } from './clerk-auth.guard';
 import { verifyToken } from '@clerk/backend';
@@ -227,5 +231,22 @@ describe('ClerkAuthGuard', () => {
       process.env.NODE_ENV = originalNodeEnv;
       process.env.ENABLE_DEV_AUTH_BYPASS = originalBypass;
     }
+  });
+
+  it('throws ForbiddenException when authenticated user is suspended', async () => {
+    const context = createMockContext({
+      authorization: 'Bearer valid_token',
+    });
+    jest.mocked(verifyToken).mockResolvedValue({ sub: 'user_susp' } as never);
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user_susp',
+      role: 'admin',
+      barangayId: 'brgy_1',
+      status: 'suspended',
+    });
+
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      new ForbiddenException('Account is suspended'),
+    );
   });
 });

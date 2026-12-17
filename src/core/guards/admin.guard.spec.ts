@@ -86,4 +86,17 @@ describe('AdminGuard', () => {
       new ForbiddenException('Password change required'),
     );
   });
+
+  it('throws ForbiddenException when admin or superadmin is suspended', () => {
+    const context = createMockContext({
+      id: 'admin_suspended',
+      role: 'admin',
+      barangayId: 'brgy_1',
+      status: 'suspended',
+    });
+
+    expect(() => guard.canActivate(context)).toThrow(
+      new ForbiddenException('Account is suspended'),
+    );
+  });
 });

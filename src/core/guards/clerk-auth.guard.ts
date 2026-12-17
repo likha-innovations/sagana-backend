@@ -1,6 +1,7 @@
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Injectable,
   Optional,
   UnauthorizedException,
@@ -75,6 +76,9 @@ export class ClerkAuthGuard implements CanActivate {
         barangayId: devUser?.barangayId ?? null,
         status: devUser?.status ?? 'active',
       };
+      if (request.user.status === 'suspended') {
+        throw new ForbiddenException('Account is suspended');
+      }
       return true;
     }
 
@@ -121,6 +125,9 @@ export class ClerkAuthGuard implements CanActivate {
       barangayId: user?.barangayId ?? null,
       status: user?.status ?? (user ? 'active' : 'unindexed'),
     };
+    if (request.user.status === 'suspended') {
+      throw new ForbiddenException('Account is suspended');
+    }
     return true;
   }
 
