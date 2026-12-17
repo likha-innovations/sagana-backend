@@ -321,8 +321,8 @@ export class MachinesService {
       throw new NotFoundException('Barangay not found');
     }
 
-    const existing = await this.prisma.machine.findUnique({
-      where: { macAddress: dto.macAddress },
+    const existing = await this.prisma.machine.findFirst({
+      where: { macAddress: { equals: dto.macAddress, mode: 'insensitive' } },
     });
 
     if (existing && existing.removedAt === null) {
@@ -333,28 +333,39 @@ export class MachinesService {
 
     const defaultName = `SAGANA-${dto.macAddress.replace(/[:-]/g, '').slice(-4).toUpperCase()}`;
 
-    const machine = existing
-      ? await this.prisma.machine.update({
-          where: { id: existing.id },
+    let machine;
+    if (existing) {
+      const updated = await this.prisma.machine.updateMany({
+        where: { id: existing.id, removedAt: { not: null } },
+        data: {
+          barangayId: barangay.id,
+          removedAt: null,
+          status: 'offline',
+        },
+      });
+      if (updated.count === 0) {
+        throw new ConflictException(
+          'Machine with this MAC address is already registered',
+        );
+      }
+      machine = await this.prisma.machine.findUniqueOrThrow({
+        where: { id: existing.id },
+        include: machineInclude,
+      });
+    } else {
+      machine = await createWithUniqueIdRetry(() =>
+        this.prisma.machine.create({
           data: {
+            id: generateId('M'),
             barangayId: barangay.id,
-            removedAt: null,
+            macAddress: dto.macAddress,
+            name: defaultName,
             status: 'offline',
           },
           include: machineInclude,
-        })
-      : await createWithUniqueIdRetry(() =>
-          this.prisma.machine.create({
-            data: {
-              id: generateId('M'),
-              barangayId: barangay.id,
-              macAddress: dto.macAddress,
-              name: defaultName,
-              status: 'offline',
-            },
-            include: machineInclude,
-          }),
-        );
+        }),
+      );
+    }
 
     if (this.telemetryGateway) {
       this.telemetryGateway.broadcastMachineAdded({

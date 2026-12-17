@@ -15,8 +15,10 @@ describe('MachinesService', () => {
       findMany: jest.Mock;
       findFirst: jest.Mock;
       findUnique: jest.Mock;
+      findUniqueOrThrow: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
+      updateMany: jest.Mock;
     };
     compostBatch: { findFirst: jest.Mock };
     sensorReading: { findFirst: jest.Mock };
@@ -47,6 +49,7 @@ describe('MachinesService', () => {
           removedAt: null,
         }),
         findUnique: jest.fn().mockResolvedValue(null),
+        findUniqueOrThrow: jest.fn(),
         create: jest.fn(),
         update: jest.fn().mockResolvedValue({
           id: 'M123456',
@@ -54,6 +57,7 @@ describe('MachinesService', () => {
           macAddress: 'AA:BB:CC:DD:EE:FF',
           status: 'inactive',
         }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       compostBatch: { findFirst: jest.fn().mockResolvedValue(null) },
       sensorReading: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -203,7 +207,7 @@ describe('MachinesService', () => {
         id: 'brgy_176',
         name: 'Barangay 176',
       });
-      prisma.machine.findUnique.mockResolvedValueOnce(null);
+      prisma.machine.findFirst.mockResolvedValueOnce(null);
       prisma.machine.create.mockResolvedValueOnce({
         id: 'M999999',
         barangayId: 'brgy_176',
@@ -220,6 +224,11 @@ describe('MachinesService', () => {
         barangayId: 'brgy_176',
       });
 
+      expect(prisma.machine.findFirst).toHaveBeenCalledWith({
+        where: {
+          macAddress: { equals: 'AA:BB:CC:DD:EE:FF', mode: 'insensitive' },
+        },
+      });
       expect(prisma.machine.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -243,15 +252,35 @@ describe('MachinesService', () => {
       ).rejects.toThrow(NotFoundException);
     });
 
-    it('registerForSuperAdmin throws 409 when active machine MAC already exists', async () => {
+    it('registerForSuperAdmin throws 409 when active machine MAC already exists (case-insensitive)', async () => {
       prisma.barangay.findUnique.mockResolvedValueOnce({
         id: 'brgy_176',
         name: 'Barangay 176',
       });
-      prisma.machine.findUnique.mockResolvedValueOnce({
+      prisma.machine.findFirst.mockResolvedValueOnce({
         id: 'M_EXISTING',
+        macAddress: 'aa:bb:cc:dd:ee:ff',
         removedAt: null,
       });
+
+      await expect(
+        service.registerForSuperAdmin({
+          macAddress: 'AA:BB:CC:DD:EE:FF',
+          barangayId: 'brgy_176',
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('registerForSuperAdmin throws 409 on concurrent restore race when updateMany updates 0 rows', async () => {
+      prisma.barangay.findUnique.mockResolvedValueOnce({
+        id: 'brgy_176',
+        name: 'Barangay 176',
+      });
+      prisma.machine.findFirst.mockResolvedValueOnce({
+        id: 'M_REMOVED',
+        removedAt: new Date('2026-12-16T00:00:00.000Z'),
+      });
+      prisma.machine.updateMany.mockResolvedValueOnce({ count: 0 });
 
       await expect(
         service.registerForSuperAdmin({
