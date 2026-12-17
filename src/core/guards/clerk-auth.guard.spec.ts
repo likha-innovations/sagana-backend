@@ -86,7 +86,9 @@ describe('ClerkAuthGuard', () => {
   it('hydrates request.user when token is valid and user is in database', async () => {
     const context = createMockContext({ authorization: 'Bearer valid_token' });
     const req = context.switchToHttp().getRequest();
-    jest.mocked(verifyToken).mockResolvedValue({ sub: 'user_123' } as never);
+    jest
+      .mocked(verifyToken)
+      .mockResolvedValue({ sub: 'user_123', sid: 'sess_123' } as never);
     prisma.user.findUnique.mockResolvedValue({
       id: 'user_123',
       role: 'admin',
@@ -102,6 +104,7 @@ describe('ClerkAuthGuard', () => {
       role: 'admin',
       barangayId: 'brgy_1',
       status: 'active',
+      sessionId: 'sess_123',
     });
   });
 

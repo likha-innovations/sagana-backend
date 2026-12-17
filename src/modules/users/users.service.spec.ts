@@ -3,6 +3,7 @@ import { UsersService } from './users.service';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
 import { createClerkClient } from '@clerk/backend';
+import { TelemetryGateway } from '../telemetry/telemetry.gateway';
 import * as emailModule from '../../core/email/admin-invite.template';
 
 jest.mock('@clerk/backend', () => ({ createClerkClient: jest.fn() }));
@@ -10,6 +11,7 @@ jest.mock('@clerk/backend', () => ({ createClerkClient: jest.fn() }));
 describe('UsersService', () => {
   let service: UsersService;
   let loggerService: { log: jest.Mock; warn: jest.Mock; error: jest.Mock };
+  let telemetryGateway: { disconnectUser: jest.Mock };
   let prismaService: {
     $transaction: jest.Mock;
     $queryRaw: jest.Mock;
@@ -48,6 +50,7 @@ describe('UsersService', () => {
     };
 
     loggerService = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
+    telemetryGateway = { disconnectUser: jest.fn() };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UsersService,
@@ -58,6 +61,10 @@ describe('UsersService', () => {
         {
           provide: LoggerService,
           useValue: loggerService,
+        },
+        {
+          provide: TelemetryGateway,
+          useValue: telemetryGateway,
         },
       ],
     }).compile();
@@ -606,8 +613,10 @@ describe('UsersService', () => {
         },
       });
       const updateUser = jest.fn().mockResolvedValue({});
+      const getSession = jest.fn().mockResolvedValue({ status: 'active' });
       jest.mocked(createClerkClient).mockReturnValue({
         users: { verifyPassword, getUser, updateUser },
+        sessions: { getSession },
       } as never);
       prismaService.user.findUnique.mockResolvedValue({ status: 'pending' });
       prismaService.user.update.mockResolvedValue({
@@ -623,17 +632,55 @@ describe('UsersService', () => {
           role: 'admin',
           barangayId: 'b1',
           status: 'pending',
+          sessionId: 'sess_active_1',
         },
         undefined,
         'NewStrongPass123!',
       );
 
+      expect(getSession).toHaveBeenCalledWith('sess_active_1');
       expect(verifyPassword).not.toHaveBeenCalled();
       expect(updateUser).toHaveBeenCalledWith('clerk_admin_1', {
         password: 'NewStrongPass123!',
         publicMetadata: { role: 'admin', barangayId: 'b1', status: 'active' },
       });
       expect(res.status).toBe('active');
+    });
+
+    it('changeAdminPassword rejects pending admin when session is revoked or missing', async () => {
+      const getSession = jest.fn().mockResolvedValue({ status: 'revoked' });
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: {},
+        sessions: { getSession },
+      } as never);
+      prismaService.user.findUnique.mockResolvedValue({ status: 'pending' });
+
+      await expect(
+        service.changeAdminPassword(
+          {
+            id: 'clerk_admin_1',
+            role: 'admin',
+            barangayId: 'b1',
+            status: 'pending',
+            sessionId: 'sess_revoked_1',
+          },
+          undefined,
+          'NewStrongPass123!',
+        ),
+      ).rejects.toMatchObject({ status: 401 });
+
+      await expect(
+        service.changeAdminPassword(
+          {
+            id: 'clerk_admin_1',
+            role: 'admin',
+            barangayId: 'b1',
+            status: 'pending',
+          },
+          undefined,
+          'NewStrongPass123!',
+        ),
+      ).rejects.toMatchObject({ status: 401 });
     });
 
     it('changeAdminPassword requires currentPassword for non-pending admin', async () => {
@@ -1367,7 +1414,64 @@ describe('UsersService', () => {
           publicMetadata: { status: 'suspended' },
         });
         expect(revokeSession).toHaveBeenCalledTimes(2);
+        expect(telemetryGateway.disconnectUser).toHaveBeenCalledWith(
+          'user_admin_1',
+        );
         expect(res.status).toBe('suspended');
+      } finally {
+        if (prevSecret === undefined) {
+          delete process.env.CLERK_SECRET_KEY;
+        } else {
+          process.env.CLERK_SECRET_KEY = prevSecret;
+        }
+      }
+    });
+
+    it('updateAdmin propagates Clerk error without updating Postgres', async () => {
+      const prevSecret = process.env.CLERK_SECRET_KEY;
+      process.env.CLERK_SECRET_KEY = 'sk_test_123';
+      const updateUser = jest
+        .fn()
+        .mockRejectedValue(new Error('Clerk unavailable'));
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { updateUser },
+      } as never);
+      prismaService.user.findFirst.mockResolvedValue({ id: 'user_admin_1' });
+
+      try {
+        await expect(
+          service.updateAdmin('user_admin_1', {
+            firstName: 'Ana',
+            lastName: 'Reyes',
+          }),
+        ).rejects.toThrow('Clerk unavailable');
+        expect(prismaService.user.update).not.toHaveBeenCalled();
+      } finally {
+        if (prevSecret === undefined) {
+          delete process.env.CLERK_SECRET_KEY;
+        } else {
+          process.env.CLERK_SECRET_KEY = prevSecret;
+        }
+      }
+    });
+
+    it('updateAdminStatus propagates Clerk error before mutating Postgres', async () => {
+      const prevSecret = process.env.CLERK_SECRET_KEY;
+      process.env.CLERK_SECRET_KEY = 'sk_test_123';
+      const updateUserMetadata = jest
+        .fn()
+        .mockRejectedValue(new Error('Clerk metadata failed'));
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { updateUserMetadata },
+      } as never);
+      prismaService.user.findFirst.mockResolvedValue({ id: 'user_admin_1' });
+
+      try {
+        await expect(
+          service.updateAdminStatus('user_admin_1', 'suspended'),
+        ).rejects.toThrow('Clerk metadata failed');
+        expect(prismaService.user.update).not.toHaveBeenCalled();
+        expect(telemetryGateway.disconnectUser).not.toHaveBeenCalled();
       } finally {
         if (prevSecret === undefined) {
           delete process.env.CLERK_SECRET_KEY;

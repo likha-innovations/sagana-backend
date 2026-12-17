@@ -4,9 +4,12 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
+import { TelemetryGateway } from '../telemetry/telemetry.gateway';
 import { createClerkClient } from '@clerk/backend';
 import { randomBytes } from 'node:crypto';
 import { normalizeBarangayCode } from '../barangays/barangay-code';
@@ -32,6 +35,7 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly logger: LoggerService,
+    @Optional() private readonly telemetryGateway?: TelemetryGateway,
   ) {}
 
   async getProfile(userId: string) {
@@ -491,10 +495,26 @@ export class UsersService {
       throw new NotFoundException('Admin not found');
     }
 
-    return this.applyProfileUpdate(adminId, {
-      firstName: data.firstName,
-      lastName: data.lastName,
+    if (process.env.CLERK_SECRET_KEY && !adminId.startsWith('dev_')) {
+      const clerk = createClerkClient({
+        secretKey: process.env.CLERK_SECRET_KEY,
+      });
+      await clerk.users.updateUser(adminId, {
+        firstName: data.firstName,
+        lastName: data.lastName,
+      });
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: adminId },
+      data: {
+        firstName: data.firstName,
+        lastName: data.lastName,
+      },
+      include: { barangay: barangayProfile },
     });
+
+    return presentUser(updated);
   }
 
   async updateAdminStatus(adminId: string, status: 'active' | 'suspended') {
@@ -506,6 +526,18 @@ export class UsersService {
       throw new NotFoundException('Admin not found');
     }
 
+    const clerk =
+      process.env.CLERK_SECRET_KEY && !adminId.startsWith('dev_')
+        ? createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY })
+        : null;
+
+    if (clerk) {
+      // ponytail: updateUserMetadata merges publicMetadata natively without a separate getUser call
+      await clerk.users.updateUserMetadata(adminId, {
+        publicMetadata: { status },
+      });
+    }
+
     const updated = await this.prisma.user.update({
       where: { id: adminId },
       data: {
@@ -515,25 +547,11 @@ export class UsersService {
       include: { barangay: barangayProfile },
     });
 
-    if (process.env.CLERK_SECRET_KEY && !adminId.startsWith('dev_')) {
-      const clerk = createClerkClient({
-        secretKey: process.env.CLERK_SECRET_KEY,
-      });
-      try {
-        // ponytail: updateUserMetadata merges publicMetadata natively without a separate getUser call
-        await clerk.users.updateUserMetadata(adminId, {
-          publicMetadata: { status },
-        });
-      } catch (err) {
-        this.logger.warn(
-          `Failed to sync admin status to Clerk for ${adminId}: ${err}`,
-          UsersService.name,
-        );
-      }
-
-      if (status === 'suspended') {
+    if (status === 'suspended') {
+      if (clerk) {
         await this.revokeActiveClerkSessions(clerk, adminId);
       }
+      this.telemetryGateway?.disconnectUser(adminId);
     }
 
     return presentUser(updated);
@@ -790,6 +808,29 @@ export class UsersService {
 
     if (!isPending && !currentPassword) {
       throw new BadRequestException('Current password is required');
+    }
+
+    if (isPending && !currentPassword && !userId.startsWith('dev_')) {
+      const sessionId = typeof user === 'string' ? undefined : user.sessionId;
+      if (!sessionId) {
+        throw new UnauthorizedException(
+          'Active session required to complete password reset',
+        );
+      }
+      let sessionStatus: string | undefined;
+      try {
+        const session = await clerk.sessions.getSession(sessionId);
+        sessionStatus = session?.status;
+      } catch {
+        throw new UnauthorizedException(
+          'Session has been revoked; sign in with your temporary password',
+        );
+      }
+      if (sessionStatus !== 'active') {
+        throw new UnauthorizedException(
+          'Session has been revoked; sign in with your temporary password',
+        );
+      }
     }
 
     let clerkUser: Awaited<ReturnType<typeof clerk.users.getUser>> | null =
