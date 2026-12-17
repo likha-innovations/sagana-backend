@@ -1328,16 +1328,13 @@ describe('UsersService', () => {
     it('updateAdminStatus suspends admin, sets archivedAt, syncs Clerk, and revokes sessions', async () => {
       const prevSecret = process.env.CLERK_SECRET_KEY;
       process.env.CLERK_SECRET_KEY = 'sk_test_123';
-      const getUser = jest.fn().mockResolvedValue({
-        publicMetadata: { role: 'admin', barangayId: 'brgy_176' },
-      });
-      const updateUser = jest.fn().mockResolvedValue({});
+      const updateUserMetadata = jest.fn().mockResolvedValue({});
       const getSessionList = jest.fn().mockResolvedValue({
         data: [{ id: 'sess_1' }, { id: 'sess_2' }],
       });
       const revokeSession = jest.fn().mockResolvedValue({});
       jest.mocked(createClerkClient).mockReturnValue({
-        users: { getUser, updateUser },
+        users: { updateUserMetadata },
         sessions: { getSessionList, revokeSession },
       } as never);
 
@@ -1366,12 +1363,8 @@ describe('UsersService', () => {
             },
           }),
         );
-        expect(updateUser).toHaveBeenCalledWith('user_admin_1', {
-          publicMetadata: {
-            role: 'admin',
-            barangayId: 'brgy_176',
-            status: 'suspended',
-          },
+        expect(updateUserMetadata).toHaveBeenCalledWith('user_admin_1', {
+          publicMetadata: { status: 'suspended' },
         });
         expect(revokeSession).toHaveBeenCalledTimes(2);
         expect(res.status).toBe('suspended');
@@ -1420,18 +1413,12 @@ describe('UsersService', () => {
       process.env.CLERK_SECRET_KEY = 'sk_test_123';
       delete process.env.RESEND_API_KEY;
 
-      const getUser = jest.fn().mockResolvedValue({
-        publicMetadata: {
-          role: 'admin',
-          barangayId: 'brgy_176',
-          status: 'active',
-        },
-      });
       const updateUser = jest.fn().mockResolvedValue({});
+      const updateUserMetadata = jest.fn().mockResolvedValue({});
       const getSessionList = jest.fn().mockResolvedValue({ data: [] });
       const revokeSession = jest.fn();
       jest.mocked(createClerkClient).mockReturnValue({
-        users: { getUser, updateUser },
+        users: { updateUser, updateUserMetadata },
         sessions: { getSessionList, revokeSession },
       } as never);
 
@@ -1457,11 +1444,9 @@ describe('UsersService', () => {
 
         expect(updateUser).toHaveBeenCalledWith('user_admin_1', {
           password: expect.any(String),
-          publicMetadata: {
-            role: 'admin',
-            barangayId: 'brgy_176',
-            status: 'pending',
-          },
+        });
+        expect(updateUserMetadata).toHaveBeenCalledWith('user_admin_1', {
+          publicMetadata: { status: 'pending' },
         });
         expect(prismaService.user.update).toHaveBeenCalledWith({
           where: { id: 'user_admin_1' },

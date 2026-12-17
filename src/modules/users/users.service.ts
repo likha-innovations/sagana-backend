@@ -520,12 +520,9 @@ export class UsersService {
         secretKey: process.env.CLERK_SECRET_KEY,
       });
       try {
-        const clerkUser = await clerk.users.getUser(adminId);
-        await clerk.users.updateUser(adminId, {
-          publicMetadata: {
-            ...(clerkUser.publicMetadata ?? {}),
-            status,
-          },
+        // ponytail: updateUserMetadata merges publicMetadata natively without a separate getUser call
+        await clerk.users.updateUserMetadata(adminId, {
+          publicMetadata: { status },
         });
       } catch (err) {
         this.logger.warn(
@@ -557,13 +554,11 @@ export class UsersService {
       const clerk = createClerkClient({
         secretKey: process.env.CLERK_SECRET_KEY,
       });
-      const clerkUser = await clerk.users.getUser(adminId);
       await clerk.users.updateUser(adminId, {
         password: temporaryPassword,
-        publicMetadata: {
-          ...(clerkUser.publicMetadata ?? {}),
-          status: 'pending',
-        },
+      });
+      await clerk.users.updateUserMetadata(adminId, {
+        publicMetadata: { status: 'pending' },
       });
       await this.revokeActiveClerkSessions(clerk, adminId);
     }

@@ -13,9 +13,6 @@ export class AdminGuard implements CanActivate {
     if (user?.role !== 'admin' && user?.role !== 'superadmin') {
       throw new ForbiddenException('Admin access required');
     }
-    if (user.status === 'suspended') {
-      throw new ForbiddenException('Account is suspended');
-    }
     if (user.role === 'admin' && user.status === 'pending') {
       throw new ForbiddenException('Password change required');
     }
