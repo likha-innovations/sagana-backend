@@ -1,6 +1,7 @@
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Injectable,
   Optional,
   UnauthorizedException,
@@ -75,10 +76,13 @@ export class ClerkAuthGuard implements CanActivate {
         barangayId: devUser?.barangayId ?? null,
         status: devUser?.status ?? 'active',
       };
+      if (request.user.status === 'suspended') {
+        throw new ForbiddenException('Account is suspended');
+      }
       return true;
     }
 
-    let payload: { sub: string };
+    let payload: { sub: string; sid?: string };
     try {
       payload = await verifyToken(token, {
         secretKey: process.env.CLERK_SECRET_KEY,
@@ -120,7 +124,11 @@ export class ClerkAuthGuard implements CanActivate {
       role: user?.role ?? 'operator',
       barangayId: user?.barangayId ?? null,
       status: user?.status ?? (user ? 'active' : 'unindexed'),
+      ...(payload.sid ? { sessionId: payload.sid } : {}),
     };
+    if (request.user.status === 'suspended') {
+      throw new ForbiddenException('Account is suspended');
+    }
     return true;
   }
 

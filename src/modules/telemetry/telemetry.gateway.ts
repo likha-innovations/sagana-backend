@@ -46,6 +46,10 @@ export class TelemetryGateway
     );
   }
 
+  disconnectUser(userId: string): void {
+    this.server?.in(`user:${userId}`).disconnectSockets(true);
+  }
+
   async handleConnection(client: Socket) {
     try {
       const authHeader =
@@ -74,16 +78,24 @@ export class TelemetryGateway
             devIdentifier === 'operator' || devIdentifier === 'admin'
               ? { role: devIdentifier }
               : { OR: [{ id: devIdentifier }, { email: devIdentifier }] },
-          select: { id: true, barangayId: true },
+          select: { id: true, barangayId: true, status: true },
         });
         if (!devUser) {
           devUser = await this.prisma.user.findFirst({
-            select: { id: true, barangayId: true },
+            select: { id: true, barangayId: true, status: true },
           });
+        }
+        if (devUser?.status === 'suspended') {
+          this.logger.warn(
+            `Rejecting suspended user socket (dev): ${client.id} (User: ${devUser.id})`,
+          );
+          client.disconnect(true);
+          return;
         }
         if (devUser?.barangayId) {
           const room = `barangay:${devUser.barangayId}`;
           await client.join(room);
+          await client.join(`user:${devUser.id}`);
           client.data.userId = devUser.id;
           client.data.barangayId = devUser.barangayId;
           this.logger.log(
@@ -101,6 +113,14 @@ export class TelemetryGateway
         where: { id: payload.sub },
       });
 
+      if (user?.status === 'suspended') {
+        this.logger.warn(
+          `Rejecting suspended user socket: ${client.id} (User: ${user.id})`,
+        );
+        client.disconnect(true);
+        return;
+      }
+
       if (!user?.barangayId) {
         this.logger.warn(
           `Socket ${client.id} authenticated for user ${payload.sub} but has no barangay assigned. Disconnecting.`,
@@ -112,6 +132,7 @@ export class TelemetryGateway
       // Join the isolated barangay room
       const room = `barangay:${user.barangayId}`;
       await client.join(room);
+      await client.join(`user:${user.id}`);
       client.data.userId = user.id;
       client.data.barangayId = user.barangayId;
 

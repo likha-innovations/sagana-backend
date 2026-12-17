@@ -17,8 +17,13 @@ import {
 } from '../telemetry/sensor-payload.util';
 import { TelemetryGateway } from '../telemetry/telemetry.gateway';
 import type { RegisterMachineDto } from './dto/register-machine.dto';
+import type { SuperadminRegisterMachineDto } from './dto/superadmin-register-machine.dto';
 import type { UpdateMachineDto } from './dto/update-machine.dto';
 import type { AutomationLogsQueryDto } from './dto/automation-logs-query.dto';
+
+const machineInclude = {
+  barangay: { select: { id: true, name: true } },
+} as const;
 
 function getEventTypeAliases(type: string): string[] {
   switch (type) {
@@ -66,6 +71,7 @@ export class MachinesService {
         ...(scope.barangayId ? { barangayId: scope.barangayId } : {}),
         removedAt: null,
       },
+      include: machineInclude,
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     return Promise.all(machines.map((m) => this.attachLatestReadings(m)));
@@ -81,6 +87,7 @@ export class MachinesService {
               ...(scope.barangayId ? { barangayId: scope.barangayId } : {}),
               removedAt: null,
             },
+            include: machineInclude,
           })
         : null;
     if (!machine) throw new NotFoundException('Machine not found');
@@ -299,6 +306,81 @@ export class MachinesService {
 
     this.logger.log(
       `Machine registered: id=${machine.id}`,
+      MachinesService.name,
+    );
+
+    return machine;
+  }
+
+  async registerForSuperAdmin(dto: SuperadminRegisterMachineDto) {
+    const barangay = await this.prisma.barangay.findUnique({
+      where: { id: dto.barangayId },
+      select: { id: true, name: true },
+    });
+    if (!barangay) {
+      throw new NotFoundException('Barangay not found');
+    }
+
+    const existing = await this.prisma.machine.findFirst({
+      where: { macAddress: { equals: dto.macAddress, mode: 'insensitive' } },
+    });
+
+    if (existing && existing.removedAt === null) {
+      throw new ConflictException(
+        'Machine with this MAC address is already registered',
+      );
+    }
+
+    const defaultName = `SAGANA-${dto.macAddress.replace(/[:-]/g, '').slice(-4).toUpperCase()}`;
+
+    let machine;
+    if (existing) {
+      const updated = await this.prisma.machine.updateMany({
+        where: { id: existing.id, removedAt: { not: null } },
+        data: {
+          barangayId: barangay.id,
+          removedAt: null,
+          status: 'offline',
+        },
+      });
+      if (updated.count === 0) {
+        throw new ConflictException(
+          'Machine with this MAC address is already registered',
+        );
+      }
+      machine = await this.prisma.machine.findUniqueOrThrow({
+        where: { id: existing.id },
+        include: machineInclude,
+      });
+    } else {
+      machine = await createWithUniqueIdRetry(() =>
+        this.prisma.machine.create({
+          data: {
+            id: generateId('M'),
+            barangayId: barangay.id,
+            macAddress: dto.macAddress,
+            name: defaultName,
+            status: 'offline',
+          },
+          include: machineInclude,
+        }),
+      );
+    }
+
+    if (this.telemetryGateway) {
+      this.telemetryGateway.broadcastMachineAdded({
+        machineId: machine.id,
+        name: machine.name,
+        macAddress: machine.macAddress,
+        barangayId: machine.barangayId,
+        wifiSsid: machine.wifiSsid,
+        status: machine.status,
+        createdAt: machine.createdAt.toISOString(),
+      });
+    }
+
+    this.logger.log(
+      `Machine registered and allocated by superadmin: id=${machine.id}`,
       MachinesService.name,
     );
 

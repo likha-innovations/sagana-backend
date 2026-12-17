@@ -14,6 +14,7 @@ import { BatchesService } from './modules/batches/batches.service';
 import { FeedstocksController } from './modules/feedstocks/feedstocks.controller';
 import { FeedstocksService } from './modules/feedstocks/feedstocks.service';
 import { MachinesController } from './modules/machines/machines.controller';
+import { MachinesSuperAdminController } from './modules/machines/machines-superadmin.controller';
 import { MachinesService } from './modules/machines/machines.service';
 import { TelemetryController } from './modules/telemetry/telemetry.controller';
 import { TelemetryService } from './modules/telemetry/telemetry.service';
@@ -32,6 +33,7 @@ describe('Swagger documentation', () => {
         BatchesController,
         FeedstocksController,
         MachinesController,
+        MachinesSuperAdminController,
         TelemetryController,
         UsersAdminController,
         UsersOperatorController,
@@ -66,6 +68,9 @@ describe('Swagger documentation', () => {
       ['post', '/admin/change-password', 'Users', 'Admin'],
       ['post', '/superadmin/admins', 'Users', 'Superadmin'],
       ['get', '/superadmin/admins', 'Users', 'Superadmin'],
+      ['patch', '/superadmin/admins/{id}', 'Users', 'Superadmin'],
+      ['patch', '/superadmin/admins/{id}/status', 'Users', 'Superadmin'],
+      ['post', '/superadmin/admins/{id}/reset-password', 'Users', 'Superadmin'],
       ['delete', '/superadmin/admins/{id}', 'Users', 'Superadmin'],
       ['get', '/barangays', 'Barangays', 'Public'],
       ['post', '/barangays/validate-code', 'Barangays', 'Public'],
@@ -78,6 +83,7 @@ describe('Swagger documentation', () => {
       ['patch', '/machines/{id}', 'Machines', 'Shared'],
       ['delete', '/machines/{id}', 'Machines', 'Shared'],
       ['post', '/machines/register', 'Machines', 'Shared'],
+      ['post', '/superadmin/machines', 'Machines', 'Superadmin'],
       ['get', '/operators', 'Users', 'Admin'],
       ['patch', '/operators/{id}', 'Users', 'Admin'],
       ['patch', '/operators/{id}/status', 'Users', 'Admin'],

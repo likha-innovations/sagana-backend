@@ -88,6 +88,9 @@ export class AuditLogsService {
     if (query.entityType) {
       where.entityType = query.entityType;
     }
+    if (query.entityId) {
+      where.entityId = query.entityId;
+    }
     if (query.from || query.to) {
       where.createdAt = {
         ...(query.from ? { gte: new Date(query.from) } : {}),

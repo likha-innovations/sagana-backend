@@ -4,9 +4,12 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
+import { TelemetryGateway } from '../telemetry/telemetry.gateway';
 import { createClerkClient } from '@clerk/backend';
 import { randomBytes } from 'node:crypto';
 import { normalizeBarangayCode } from '../barangays/barangay-code';
@@ -32,6 +35,7 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly logger: LoggerService,
+    @Optional() private readonly telemetryGateway?: TelemetryGateway,
   ) {}
 
   async getProfile(userId: string) {
@@ -479,6 +483,145 @@ export class UsersService {
     return admins.map(presentUser);
   }
 
+  async updateAdmin(
+    adminId: string,
+    data: { firstName: string; lastName: string },
+  ) {
+    const admin = await this.prisma.user.findFirst({
+      where: { id: adminId, role: 'admin' },
+      select: { id: true },
+    });
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
+
+    if (process.env.CLERK_SECRET_KEY && !adminId.startsWith('dev_')) {
+      const clerk = createClerkClient({
+        secretKey: process.env.CLERK_SECRET_KEY,
+      });
+      await clerk.users.updateUser(adminId, {
+        firstName: data.firstName,
+        lastName: data.lastName,
+      });
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: adminId },
+      data: {
+        firstName: data.firstName,
+        lastName: data.lastName,
+      },
+      include: { barangay: barangayProfile },
+    });
+
+    return presentUser(updated);
+  }
+
+  async updateAdminStatus(adminId: string, status: 'active' | 'suspended') {
+    const admin = await this.prisma.user.findFirst({
+      where: { id: adminId, role: 'admin' },
+      select: { id: true },
+    });
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
+
+    const clerk =
+      process.env.CLERK_SECRET_KEY && !adminId.startsWith('dev_')
+        ? createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY })
+        : null;
+
+    if (clerk) {
+      // ponytail: updateUserMetadata merges publicMetadata natively without a separate getUser call
+      await clerk.users.updateUserMetadata(adminId, {
+        publicMetadata: { status },
+      });
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: adminId },
+      data: {
+        status,
+        archivedAt: status === 'suspended' ? new Date() : null,
+      },
+      include: { barangay: barangayProfile },
+    });
+
+    if (status === 'suspended') {
+      if (clerk) {
+        await this.revokeActiveClerkSessions(clerk, adminId);
+      }
+      this.telemetryGateway?.disconnectUser(adminId);
+    }
+
+    return presentUser(updated);
+  }
+
+  async resetAdminPassword(adminId: string) {
+    const admin = await this.prisma.user.findFirst({
+      where: { id: adminId, role: 'admin' },
+      include: { barangay: barangayProfile },
+    });
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
+
+    const temporaryPassword = `${randomBytes(9).toString('base64url')}!A1`;
+
+    if (process.env.CLERK_SECRET_KEY && !adminId.startsWith('dev_')) {
+      const clerk = createClerkClient({
+        secretKey: process.env.CLERK_SECRET_KEY,
+      });
+      await clerk.users.updateUser(adminId, {
+        password: temporaryPassword,
+      });
+      await clerk.users.updateUserMetadata(adminId, {
+        publicMetadata: { status: 'pending' },
+      });
+      await this.revokeActiveClerkSessions(clerk, adminId);
+    }
+
+    await this.prisma.user.update({
+      where: { id: adminId },
+      data: { status: 'pending' },
+    });
+
+    const emailSent = await this.sendAdminInviteEmail(
+      admin.email,
+      temporaryPassword,
+      admin.barangay?.name ?? 'your barangay',
+      admin.firstName ?? undefined,
+    );
+
+    return {
+      emailSent,
+      temporaryPassword,
+    };
+  }
+
+  private async revokeActiveClerkSessions(
+    clerk: ReturnType<typeof createClerkClient>,
+    userId: string,
+  ) {
+    if (!clerk.sessions?.getSessionList || !clerk.sessions?.revokeSession) {
+      return;
+    }
+    try {
+      const list = await clerk.sessions.getSessionList({
+        userId,
+        status: 'active',
+      });
+      await Promise.all(
+        (list?.data ?? []).map((s) => clerk.sessions.revokeSession(s.id)),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Failed to revoke active Clerk sessions for ${userId}: ${err}`,
+        UsersService.name,
+      );
+    }
+  }
+
   async deleteAdmin(adminId: string) {
     const result = await this.cascadeDeleteAdmin(adminId, true);
 
@@ -665,6 +808,29 @@ export class UsersService {
 
     if (!isPending && !currentPassword) {
       throw new BadRequestException('Current password is required');
+    }
+
+    if (isPending && !currentPassword && !userId.startsWith('dev_')) {
+      const sessionId = typeof user === 'string' ? undefined : user.sessionId;
+      if (!sessionId) {
+        throw new UnauthorizedException(
+          'Active session required to complete password reset',
+        );
+      }
+      let sessionStatus: string | undefined;
+      try {
+        const session = await clerk.sessions.getSession(sessionId);
+        sessionStatus = session?.status;
+      } catch {
+        throw new UnauthorizedException(
+          'Session has been revoked; sign in with your temporary password',
+        );
+      }
+      if (sessionStatus !== 'active') {
+        throw new UnauthorizedException(
+          'Session has been revoked; sign in with your temporary password',
+        );
+      }
     }
 
     let clerkUser: Awaited<ReturnType<typeof clerk.users.getUser>> | null =
