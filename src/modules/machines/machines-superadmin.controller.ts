@@ -7,7 +7,6 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Audit } from '../../core/decorators/audit.decorator';
-import { CurrentUserId } from '../../core/decorators/current-user.decorator';
 import { SuperAdminOnly } from '../../core/decorators/superadmin-only.decorator';
 import {
   ApiErrorExample,
@@ -77,10 +76,7 @@ export class MachinesSuperAdminController {
     'Machine with this MAC address is already registered.',
     'Machine with this MAC address is already registered',
   )
-  register(
-    @CurrentUserId() userId: string,
-    @Body() dto: SuperadminRegisterMachineDto,
-  ) {
-    return this.machinesService.registerForSuperAdmin(userId, dto);
+  register(@Body() dto: SuperadminRegisterMachineDto) {
+    return this.machinesService.registerForSuperAdmin(dto);
   }
 }

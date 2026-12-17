@@ -21,49 +21,9 @@ import type { SuperadminRegisterMachineDto } from './dto/superadmin-register-mac
 import type { UpdateMachineDto } from './dto/update-machine.dto';
 import type { AutomationLogsQueryDto } from './dto/automation-logs-query.dto';
 
-const machineUserSelect = {
-  id: true,
-  firstName: true,
-  lastName: true,
-  email: true,
-} as const;
-
 const machineInclude = {
   barangay: { select: { id: true, name: true } },
-  registeredBy: { select: machineUserSelect },
-  allocatedBy: { select: machineUserSelect },
 } as const;
-
-type MachineUserRef = {
-  id: string;
-  firstName?: string | null;
-  lastName?: string | null;
-  email?: string | null;
-} | null;
-
-function presentUserRef(ref?: MachineUserRef) {
-  if (!ref) return null;
-  const fullName =
-    [ref.firstName, ref.lastName].filter(Boolean).join(' ') || null;
-  return { ...ref, fullName };
-}
-
-function presentMachine<
-  T extends {
-    registeredBy?: MachineUserRef;
-    allocatedBy?: MachineUserRef;
-  },
->(machine: T) {
-  return {
-    ...machine,
-    ...(machine.registeredBy !== undefined
-      ? { registeredBy: presentUserRef(machine.registeredBy) }
-      : {}),
-    ...(machine.allocatedBy !== undefined
-      ? { allocatedBy: presentUserRef(machine.allocatedBy) }
-      : {}),
-  };
-}
 
 function getEventTypeAliases(type: string): string[] {
   switch (type) {
@@ -114,11 +74,7 @@ export class MachinesService {
       include: machineInclude,
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
-    return Promise.all(
-      machines.map(async (m) =>
-        presentMachine(await this.attachLatestReadings(m)),
-      ),
-    );
+    return Promise.all(machines.map((m) => this.attachLatestReadings(m)));
   }
 
   async findOne(userOrId: string | RequestUser, id: string) {
@@ -135,7 +91,7 @@ export class MachinesService {
           })
         : null;
     if (!machine) throw new NotFoundException('Machine not found');
-    return presentMachine(await this.attachLatestReadings(machine));
+    return this.attachLatestReadings(machine);
   }
 
   private async attachLatestReadings<T extends { id: string }>(
@@ -332,7 +288,6 @@ export class MachinesService {
           name: trimmedName || defaultName,
           wifiSsid: dto.wifiSsid,
           status: 'offline',
-          registeredById: userId,
         },
       }),
     );
@@ -357,10 +312,7 @@ export class MachinesService {
     return machine;
   }
 
-  async registerForSuperAdmin(
-    actorUserId: string,
-    dto: SuperadminRegisterMachineDto,
-  ) {
+  async registerForSuperAdmin(dto: SuperadminRegisterMachineDto) {
     const barangay = await this.prisma.barangay.findUnique({
       where: { id: dto.barangayId },
       select: { id: true, name: true },
@@ -388,7 +340,6 @@ export class MachinesService {
             barangayId: barangay.id,
             removedAt: null,
             status: 'offline',
-            allocatedById: actorUserId,
           },
           include: machineInclude,
         })
@@ -400,7 +351,6 @@ export class MachinesService {
               macAddress: dto.macAddress,
               name: defaultName,
               status: 'offline',
-              allocatedById: actorUserId,
             },
             include: machineInclude,
           }),
@@ -423,7 +373,7 @@ export class MachinesService {
       MachinesService.name,
     );
 
-    return presentMachine(machine);
+    return machine;
   }
 
   async getAutomationLogs(

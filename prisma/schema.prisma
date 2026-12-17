@@ -32,34 +32,28 @@ model User {
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
 
-  barangay           Barangay? @relation(fields: [barangayId], references: [id])
-  registeredMachines Machine[] @relation("MachineRegisteredBy")
-  allocatedMachines  Machine[] @relation("MachineAllocatedBy")
+  barangay Barangay? @relation(fields: [barangayId], references: [id])
 
   @@map("users")
 }
 
 model Machine {
-  id             String    @id @default(cuid()) @map("machine_id")
-  barangayId     String    @map("barangay_id")
-  macAddress     String    @unique @map("mac_address")
-  name           String
-  status         String    @default("offline")
-  wifiSsid       String?   @map("wifi_ssid")
-  lastSeen       DateTime? @map("last_seen")
-  createdAt      DateTime  @default(now()) @map("created_at")
-  removedAt      DateTime? @map("removed_at")
-  registeredById String?   @map("registered_by_id")
-  allocatedById  String?   @map("allocated_by_id")
-  configuration  Json?     @default("{}") @map("configuration")
-  liveState      Json?     @map("live_state")
+  id            String    @id @default(cuid()) @map("machine_id")
+  barangayId    String    @map("barangay_id")
+  macAddress    String    @unique @map("mac_address")
+  name          String
+  status        String    @default("offline")
+  wifiSsid      String?   @map("wifi_ssid")
+  lastSeen      DateTime? @map("last_seen")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  removedAt     DateTime? @map("removed_at")
+  configuration Json?     @default("{}") @map("configuration")
+  liveState     Json?     @map("live_state")
 
-  barangay       Barangay       @relation(fields: [barangayId], references: [id])
-  registeredBy   User?          @relation("MachineRegisteredBy", fields: [registeredById], references: [id], onDelete: SetNull)
-  allocatedBy    User?          @relation("MachineAllocatedBy", fields: [allocatedById], references: [id], onDelete: SetNull)
-  batches        CompostBatch[]
-  sensors        Sensor[]
-  notifications  Notification[]
+  barangay      Barangay       @relation(fields: [barangayId], references: [id])
+  batches       CompostBatch[]
+  sensors       Sensor[]
+  notifications Notification[]
 
   @@map("machines")
 }

@@ -172,7 +172,7 @@ describe('MachinesService', () => {
   });
 
   describe('findAll and registerForSuperAdmin', () => {
-    it('findAll includes barangay and formats registeredBy/allocatedBy fullName', async () => {
+    it('findAll includes barangay details', async () => {
       prisma.machine.findMany.mockResolvedValueOnce([
         {
           id: 'M123',
@@ -181,13 +181,6 @@ describe('MachinesService', () => {
           name: 'SAGANA-EEFF',
           status: 'offline',
           barangay: { id: 'brgy_1', name: 'Barangay 176' },
-          registeredBy: null,
-          allocatedBy: {
-            id: 'super_1',
-            firstName: 'Super',
-            lastName: 'Admin',
-            email: 'super@example.com',
-          },
         },
       ]);
 
@@ -201,19 +194,11 @@ describe('MachinesService', () => {
       expect(res[0]).toEqual(
         expect.objectContaining({
           barangay: { id: 'brgy_1', name: 'Barangay 176' },
-          registeredBy: null,
-          allocatedBy: {
-            id: 'super_1',
-            firstName: 'Super',
-            lastName: 'Admin',
-            email: 'super@example.com',
-            fullName: 'Super Admin',
-          },
         }),
       );
     });
 
-    it('registerForSuperAdmin creates machine, sets allocatedById, and broadcasts', async () => {
+    it('registerForSuperAdmin creates machine and broadcasts', async () => {
       prisma.barangay.findUnique.mockResolvedValueOnce({
         id: 'brgy_176',
         name: 'Barangay 176',
@@ -228,16 +213,9 @@ describe('MachinesService', () => {
         status: 'offline',
         createdAt: new Date('2026-12-17T06:00:00.000Z'),
         barangay: { id: 'brgy_176', name: 'Barangay 176' },
-        registeredBy: null,
-        allocatedBy: {
-          id: 'super_1',
-          firstName: 'Super',
-          lastName: 'Admin',
-          email: 'super@example.com',
-        },
       });
 
-      const res = await service.registerForSuperAdmin('super_1', {
+      const res = await service.registerForSuperAdmin({
         macAddress: 'AA:BB:CC:DD:EE:FF',
         barangayId: 'brgy_176',
       });
@@ -247,20 +225,18 @@ describe('MachinesService', () => {
           data: expect.objectContaining({
             barangayId: 'brgy_176',
             macAddress: 'AA:BB:CC:DD:EE:FF',
-            allocatedById: 'super_1',
           }),
         }),
       );
       expect(telemetryGateway.broadcastMachineAdded).toHaveBeenCalledTimes(1);
       expect(res.barangay).toEqual({ id: 'brgy_176', name: 'Barangay 176' });
-      expect(res.allocatedBy?.fullName).toBe('Super Admin');
     });
 
     it('registerForSuperAdmin throws 404 when barangay does not exist', async () => {
       prisma.barangay.findUnique.mockResolvedValueOnce(null);
 
       await expect(
-        service.registerForSuperAdmin('super_1', {
+        service.registerForSuperAdmin({
           macAddress: 'AA:BB:CC:DD:EE:FF',
           barangayId: 'missing_brgy',
         }),
@@ -278,7 +254,7 @@ describe('MachinesService', () => {
       });
 
       await expect(
-        service.registerForSuperAdmin('super_1', {
+        service.registerForSuperAdmin({
           macAddress: 'AA:BB:CC:DD:EE:FF',
           barangayId: 'brgy_176',
         }),
