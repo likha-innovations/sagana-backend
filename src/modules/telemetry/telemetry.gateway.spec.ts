@@ -18,6 +18,7 @@ describe('TelemetryGateway', () => {
     mockServer = {
       emit: jest.fn(),
       to: jest.fn().mockReturnValue(mockRoom),
+      in: jest.fn().mockReturnValue({ disconnectSockets: jest.fn() }),
       sockets: new Map(),
     };
 
@@ -250,5 +251,42 @@ describe('TelemetryGateway', () => {
 
     expect(response.status).toBe('rejected');
     expect(mockMqttService.publish).not.toHaveBeenCalled();
+  });
+
+  it('should disconnect suspended user on dev token socket connection', async () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    const originalBypass = process.env.ENABLE_DEV_AUTH_BYPASS;
+    process.env.NODE_ENV = 'development';
+    process.env.ENABLE_DEV_AUTH_BYPASS = 'true';
+
+    try {
+      const mockSocket = {
+        id: 'test-socket-susp',
+        handshake: { auth: { token: 'dev_admin' }, headers: {} },
+        join: jest.fn(),
+        disconnect: jest.fn(),
+        data: {},
+      } as any;
+      mockPrisma.user.findFirst.mockResolvedValue({
+        id: 'admin_susp_1',
+        barangayId: 'brgy_1',
+        status: 'suspended',
+      });
+
+      await gateway.handleConnection(mockSocket);
+
+      expect(mockSocket.disconnect).toHaveBeenCalledWith(true);
+      expect(mockSocket.join).not.toHaveBeenCalled();
+    } finally {
+      process.env.NODE_ENV = originalNodeEnv;
+      process.env.ENABLE_DEV_AUTH_BYPASS = originalBypass;
+    }
+  });
+
+  it('should disconnect all active sockets for a user via disconnectUser', () => {
+    gateway.disconnectUser('user_admin_1');
+
+    expect(mockServer.in).toHaveBeenCalledWith('user:user_admin_1');
+    expect(mockServer.in('user:user_admin_1').disconnectSockets).toHaveBeenCalledWith(true);
   });
 });
