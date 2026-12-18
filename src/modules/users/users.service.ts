@@ -541,6 +541,11 @@ export class UsersService {
       await clerk.users.updateUserMetadata(adminId, {
         publicMetadata: { status },
       });
+      if (status === 'suspended' && clerk.users?.banUser) {
+        await clerk.users.banUser(adminId);
+      } else if (status === 'active' && clerk.users?.unbanUser) {
+        await clerk.users.unbanUser(adminId);
+      }
     }
 
     const updated = await this.prisma.user.update({
