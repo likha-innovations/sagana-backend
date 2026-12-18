@@ -520,10 +520,15 @@ export class UsersService {
   async updateAdminStatus(adminId: string, status: 'active' | 'suspended') {
     const admin = await this.prisma.user.findFirst({
       where: { id: adminId, role: 'admin' },
-      select: { id: true },
+      select: { id: true, status: true },
     });
     if (!admin) {
       throw new NotFoundException('Admin not found');
+    }
+    if (admin.status === 'pending') {
+      throw new ConflictException(
+        'Cannot suspend or restore a pending admin. Wait for password activation to complete, or delete the account if it is an unused invite (deleting a barangay’s sole admin also deletes its operators).',
+      );
     }
 
     const clerk =
@@ -536,6 +541,11 @@ export class UsersService {
       await clerk.users.updateUserMetadata(adminId, {
         publicMetadata: { status },
       });
+      if (status === 'suspended' && clerk.users?.banUser) {
+        await clerk.users.banUser(adminId);
+      } else if (status === 'active' && clerk.users?.unbanUser) {
+        await clerk.users.unbanUser(adminId);
+      }
     }
 
     const updated = await this.prisma.user.update({

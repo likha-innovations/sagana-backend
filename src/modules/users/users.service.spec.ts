@@ -1377,12 +1377,13 @@ describe('UsersService', () => {
       const prevSecret = process.env.CLERK_SECRET_KEY;
       process.env.CLERK_SECRET_KEY = 'sk_test_123';
       const updateUserMetadata = jest.fn().mockResolvedValue({});
+      const banUser = jest.fn().mockResolvedValue({});
       const getSessionList = jest.fn().mockResolvedValue({
         data: [{ id: 'sess_1' }, { id: 'sess_2' }],
       });
       const revokeSession = jest.fn().mockResolvedValue({});
       jest.mocked(createClerkClient).mockReturnValue({
-        users: { updateUserMetadata },
+        users: { updateUserMetadata, banUser },
         sessions: { getSessionList, revokeSession },
       } as never);
 
@@ -1414,6 +1415,7 @@ describe('UsersService', () => {
         expect(updateUserMetadata).toHaveBeenCalledWith('user_admin_1', {
           publicMetadata: { status: 'suspended' },
         });
+        expect(banUser).toHaveBeenCalledWith('user_admin_1');
         expect(revokeSession).toHaveBeenCalledTimes(2);
         expect(telemetryGateway.disconnectUser).toHaveBeenCalledWith(
           'user_admin_1',
@@ -1509,6 +1511,57 @@ describe('UsersService', () => {
         if (prevSecret !== undefined) {
           process.env.CLERK_SECRET_KEY = prevSecret;
         }
+      }
+    });
+
+    it('updateAdminStatus rejects pending admin with ConflictException', async () => {
+      prismaService.user.findFirst.mockResolvedValue({
+        id: 'user_admin_1',
+        status: 'pending',
+      });
+
+      await expect(
+        service.updateAdminStatus('user_admin_1', 'suspended'),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringMatching(
+          /password activation.*sole admin.*operators/i,
+        ),
+      });
+      expect(prismaService.user.update).not.toHaveBeenCalled();
+    });
+
+    it('updateAdminStatus unbans admin in Clerk when restoring to active', async () => {
+      const prevSecret = process.env.CLERK_SECRET_KEY;
+      process.env.CLERK_SECRET_KEY = 'sk_test_123';
+      const updateUserMetadata = jest.fn().mockResolvedValue({});
+      const unbanUser = jest.fn().mockResolvedValue({});
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: { updateUserMetadata, unbanUser },
+      } as never);
+      prismaService.user.findFirst.mockResolvedValue({
+        id: 'user_admin_1',
+        status: 'suspended',
+      });
+      prismaService.user.update.mockResolvedValue({
+        id: 'user_admin_1',
+        role: 'admin',
+        status: 'active',
+        archivedAt: null,
+        firstName: 'Ana',
+        lastName: 'Reyes',
+      });
+
+      try {
+        await service.updateAdminStatus('user_admin_1', 'active');
+
+        expect(updateUserMetadata).toHaveBeenCalledWith('user_admin_1', {
+          publicMetadata: { status: 'active' },
+        });
+        expect(unbanUser).toHaveBeenCalledWith('user_admin_1');
+      } finally {
+        if (prevSecret === undefined) delete process.env.CLERK_SECRET_KEY;
+        else process.env.CLERK_SECRET_KEY = prevSecret;
       }
     });
 
