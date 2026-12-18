@@ -457,7 +457,7 @@ describe('TelemetryService', () => {
     expect(prisma.machine.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'machine_1' },
-        data: {
+        data: expect.objectContaining({
           configuration: expect.objectContaining({
             initial: true,
             aeration: expect.objectContaining({
@@ -466,7 +466,7 @@ describe('TelemetryService', () => {
               offMinutes: 15,
             }),
           }),
-        },
+        }),
       }),
     );
     expect(gateway.broadcastMachineUpdated).toHaveBeenCalledWith({

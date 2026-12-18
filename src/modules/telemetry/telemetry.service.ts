@@ -871,9 +871,13 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
           // Serialize merges for this machine; a lock failure rejects the
           // request without retrying the command already published to MQTT.
           const [row] = await tx.$queryRaw<
-            { id: string; configuration: Prisma.JsonValue }[]
+            {
+              id: string;
+              configuration: Prisma.JsonValue;
+              liveState?: Prisma.JsonValue;
+            }[]
           >`
-            SELECT "machine_id" AS id, "configuration"
+            SELECT "machine_id" AS id, "configuration", "live_state" AS "liveState"
             FROM "machines"
             WHERE "mac_address" = ${macAddress}
             FOR UPDATE
@@ -885,6 +889,7 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
           const payload = command.payload ?? {};
           const isManual = payload.mode === 'manual';
           const manualOn = isManual ? payload.manualOn === true : false;
+          const nowIso = new Date().toISOString();
           const newConfig = {
             ...currentConfig,
             [configKey]: {
@@ -894,12 +899,50 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
               > | null) ?? {}),
               ...payload,
               manualOn,
-              updatedAt: new Date().toISOString(),
+              updatedAt: nowIso,
             },
           };
+
+          let nextLiveState: Prisma.InputJsonValue | undefined;
+          if (isAerationConfig && !isManual) {
+            const prevLive =
+              (row.liveState as Record<string, unknown> | null) ?? {};
+            const prevActuators =
+              (prevLive.actuators as Record<string, unknown> | null) ?? {};
+            const prevAutomation =
+              (prevLive.automation as Record<string, unknown> | null) ?? {};
+            const nextMode = payload.mode === 'custom' ? 'custom' : 'default';
+            const offMin =
+              nextMode === 'custom' &&
+              typeof payload.offMinutes === 'number' &&
+              Number.isFinite(payload.offMinutes) &&
+              payload.offMinutes > 0
+                ? payload.offMinutes
+                : 4;
+
+            nextLiveState = {
+              ...prevLive,
+              updatedAt: nowIso,
+              aerationUpdatedAt: nowIso,
+              actuators: {
+                ...prevActuators,
+                blower_running: false,
+                blower_speed_percent: 0,
+              },
+              automation: {
+                ...prevAutomation,
+                aeration_mode: nextMode,
+                aeration_remaining_ms: Math.round(offMin * 60_000),
+              },
+            } as Prisma.InputJsonValue;
+          }
+
           return tx.machine.update({
             where: { id: row.id },
-            data: { configuration: newConfig as Prisma.InputJsonValue },
+            data: {
+              configuration: newConfig as Prisma.InputJsonValue,
+              ...(nextLiveState ? { liveState: nextLiveState } : {}),
+            },
             select: {
               id: true,
               barangayId: true,
