@@ -5,6 +5,33 @@ All notable changes to the SAGANA Backend API will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0](https://github.com/likha-innovations/sagana-backend/compare/v0.5.0...v0.6.0) (2026-12-18)
+
+
+### Added
+
+* add superadmin management endpoints and db migration workflow ([4e87067](https://github.com/likha-innovations/sagana-backend/commit/4e87067515580fd54c7da58e8ec6d3876c972494))
+* **audit-logs:** add optional entityId query filter ([95ba452](https://github.com/likha-innovations/sagana-backend/commit/95ba45217cbdad854a89d8d29b4b56e343179838)), closes [#137](https://github.com/likha-innovations/sagana-backend/issues/137)
+* **auth:** block suspended accounts in auth and admin guards ([7377165](https://github.com/likha-innovations/sagana-backend/commit/737716599c7815e78ea274f51c38eb5dd0be7b0b))
+* **machines:** add superadmin machine allocation and enrich responses ([abb2679](https://github.com/likha-innovations/sagana-backend/commit/abb2679cf666a23eca69dd91a42aac95123425fc)), closes [#136](https://github.com/likha-innovations/sagana-backend/issues/136)
+* **prisma:** add user archivedAt and machine actor relations ([9bf8960](https://github.com/likha-innovations/sagana-backend/commit/9bf8960056562086221f40a63a6e90deda5647b9))
+* **superadmin:** add admin management, machine allocation, and audit entityId filter ([6e2cf0b](https://github.com/likha-innovations/sagana-backend/commit/6e2cf0bca3fc150f7661391f6348a2028c1f39bb))
+* **users:** add superadmin admin edit, status, and reset-password endpoints ([0c10e04](https://github.com/likha-innovations/sagana-backend/commit/0c10e04568dd4c57b656d1b5cd75b10d7c24c4c1)), closes [#134](https://github.com/likha-innovations/sagana-backend/issues/134)
+
+
+### Fixed
+
+* **machines:** use case-insensitive MAC lookup and atomic restore ([2cc59fe](https://github.com/likha-innovations/sagana-backend/commit/2cc59fec6fd55a13434d34b876b3be3d96500e3c))
+* **superadmin:** harden auth, machine provisioning, and prod db migrate ([4ad4487](https://github.com/likha-innovations/sagana-backend/commit/4ad448799217cdf760e8c98fffcdb9329523cd4d))
+* **telemetry:** block suspended sockets and add disconnectUser ([a4404b0](https://github.com/likha-innovations/sagana-backend/commit/a4404b013f3bf5e902a308a41850542ca660bb72))
+* **users:** harden admin sync, socket disconnect, and pending reset session check ([d4edc1a](https://github.com/likha-innovations/sagana-backend/commit/d4edc1a7bdf92df7094d43c9a08e638b8e0cfc0d))
+
+
+### Changed
+
+* **machines:** remove machine actor columns in favor of audit logs ([76b936b](https://github.com/likha-innovations/sagana-backend/commit/76b936b43cfeeb374f55aa4565454d73ff0b58da))
+* **superadmin:** trim redundant guard check, Clerk getUser calls, and MAC regex ([90c4eb4](https://github.com/likha-innovations/sagana-backend/commit/90c4eb4b9b4ba7b5f1724a5f2692a7f5422ee67f))
+
 ## [0.5.0](https://github.com/likha-innovations/sagana-backend/compare/v0.4.0...v0.5.0) (2026-12-11)
 
 
