@@ -5,6 +5,15 @@ All notable changes to the SAGANA Backend API will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.2](https://github.com/likha-innovations/sagana-backend/compare/v0.6.1...v0.6.2) (2026-12-18)
+
+
+### Fixed
+
+* **auth:** reject deleted accounts with 401 and disconnect sockets ([f8b3b7c](https://github.com/likha-innovations/sagana-backend/commit/f8b3b7c964b8775bb618aa193c3fbf051b6e9027))
+* **auth:** reject deleted accounts with 401 and disconnect sockets ([e83a077](https://github.com/likha-innovations/sagana-backend/commit/e83a07751debbbe7504c53596c3e194e34f7aa9a))
+* **auth:** reject deleted accounts with 401 and disconnect sockets ([7e06922](https://github.com/likha-innovations/sagana-backend/commit/7e06922ab7bdc93c711bb4c3bffa036b4de6ffd3))
+
 ## [0.6.1](https://github.com/likha-innovations/sagana-backend/compare/v0.6.0...v0.6.1) (2026-12-18)
 
 
