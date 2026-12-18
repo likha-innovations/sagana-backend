@@ -5,6 +5,17 @@ All notable changes to the SAGANA Backend API will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1](https://github.com/likha-innovations/sagana-backend/compare/v0.6.0...v0.6.1) (2026-12-18)
+
+
+### Fixed
+
+* **users:** ban and unban admins in Clerk on suspend and restore ([6bfa5f2](https://github.com/likha-innovations/sagana-backend/commit/6bfa5f2e786afb158a9cc5e03543d56d2df0db52))
+* **users:** ban and unban admins in Clerk on suspend and restore ([949adc7](https://github.com/likha-innovations/sagana-backend/commit/949adc711900e3e1bf26379942e7ae2e9cbadee4))
+* **users:** block status toggle on pending admins ([12ff570](https://github.com/likha-innovations/sagana-backend/commit/12ff57013950ac32b7243050355e02f69992636d))
+* **users:** block status toggle on pending admins ([3b298c0](https://github.com/likha-innovations/sagana-backend/commit/3b298c013ae0f04d40f951f5807d3f435999ec5c))
+* **users:** clarify 409 message for pending admin status toggle ([32281f4](https://github.com/likha-innovations/sagana-backend/commit/32281f4b34d297f41db51504f1d2c7e4bb9c4b1b))
+
 ## [0.6.0](https://github.com/likha-innovations/sagana-backend/compare/v0.5.0...v0.6.0) (2026-12-18)
 
 
