@@ -178,6 +178,58 @@ export class MachinesService {
       data: { removedAt: new Date(), status: 'inactive' },
     });
 
+    if (typeof this.prisma.notification?.deleteMany === 'function') {
+      await this.prisma.notification.deleteMany({
+        where: { machineId: machine.id, type: 'manual_override' },
+      });
+    }
+
+    if (
+      machine.barangayId &&
+      typeof this.prisma.notification?.create === 'function'
+    ) {
+      const actor = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { firstName: true, lastName: true },
+      });
+      const actorName =
+        [actor?.firstName, actor?.lastName].filter(Boolean).join(' ').trim() ||
+        'An operator';
+      const machineName = machine.name || 'Machine';
+
+      const notif = await createWithUniqueIdRetry(() =>
+        this.prisma.notification.create({
+          data: {
+            id: generateId('NT'),
+            barangayId: machine.barangayId,
+            machineId: machine.id,
+            type: 'machine',
+            severity: 'warning',
+            title: `${machineName} Removed`,
+            message: `${machineName} was removed by ${actorName}.`,
+            metadata: {
+              status: 'removed',
+              removedBy: userId,
+              removedByName: actorName,
+              macAddress: machine.macAddress,
+            },
+          },
+        }),
+      );
+
+      this.telemetryGateway?.broadcastNotification?.(machine.barangayId, {
+        id: notif.id,
+        barangayId: machine.barangayId,
+        machineId: machine.id,
+        type: notif.type,
+        severity: notif.severity,
+        title: notif.title,
+        message: notif.message,
+        metadata: (notif.metadata as Record<string, unknown>) ?? {},
+        createdAt: notif.createdAt.toISOString(),
+      });
+    }
+
     if (this.mqttService) {
       try {
         await this.mqttService.publish(
@@ -673,8 +725,10 @@ export class MachinesService {
     }
 
     const configObj =
-      (machine.configuration as Record<string, Record<string, unknown>> | null) ??
-      {};
+      (machine.configuration as Record<
+        string,
+        Record<string, unknown>
+      > | null) ?? {};
     const isAerationManual = configObj.aeration?.mode === 'manual';
     const isMoistureManual = configObj.moisture?.mode === 'manual';
 

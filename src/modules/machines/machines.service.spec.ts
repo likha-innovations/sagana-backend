@@ -13,16 +13,27 @@ describe('MachinesService', () => {
     machine: { findFirst: jest.Mock; update: jest.Mock };
     compostBatch: { findFirst: jest.Mock };
     sensorReading: { findFirst: jest.Mock };
-    notification: { findFirst: jest.Mock };
+    notification: {
+      findFirst: jest.Mock;
+      create: jest.Mock;
+      deleteMany: jest.Mock;
+    };
   };
   let logger: { log: jest.Mock; warn: jest.Mock; error: jest.Mock };
   let mqttService: { publish: jest.Mock };
-  let telemetryGateway: { broadcastMachineRemoved: jest.Mock };
+  let telemetryGateway: {
+    broadcastMachineRemoved: jest.Mock;
+    broadcastNotification: jest.Mock;
+  };
 
   beforeEach(async () => {
     prisma = {
       user: {
-        findUnique: jest.fn().mockResolvedValue({ barangayId: 'brgy_1' }),
+        findUnique: jest.fn().mockResolvedValue({
+          barangayId: 'brgy_1',
+          firstName: 'Juan',
+          lastName: 'Dela Cruz',
+        }),
       },
       machine: {
         findFirst: jest.fn().mockResolvedValue({
@@ -41,11 +52,26 @@ describe('MachinesService', () => {
       },
       compostBatch: { findFirst: jest.fn().mockResolvedValue(null) },
       sensorReading: { findFirst: jest.fn().mockResolvedValue(null) },
-      notification: { findFirst: jest.fn().mockResolvedValue(null) },
+      notification: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({
+          id: 'NT123456',
+          type: 'machine',
+          severity: 'warning',
+          title: 'Composter 1 Removed',
+          message: 'Composter 1 was removed by Juan Dela Cruz.',
+          metadata: { status: 'removed' },
+          createdAt: new Date('2026-12-18T06:00:00.000Z'),
+        }),
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
     };
     logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
     mqttService = { publish: jest.fn().mockResolvedValue(undefined) };
-    telemetryGateway = { broadcastMachineRemoved: jest.fn() };
+    telemetryGateway = {
+      broadcastMachineRemoved: jest.fn(),
+      broadcastNotification: jest.fn(),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -80,6 +106,26 @@ describe('MachinesService', () => {
         machineId: 'M123456',
         barangayId: 'brgy_1',
       });
+      expect(prisma.notification.deleteMany).toHaveBeenCalledWith({
+        where: { machineId: 'M123456', type: 'manual_override' },
+      });
+      expect(prisma.notification.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          barangayId: 'brgy_1',
+          machineId: 'M123456',
+          type: 'machine',
+          title: 'Composter 1 Removed',
+          message: 'Composter 1 was removed by Juan Dela Cruz.',
+        }),
+      });
+      expect(telemetryGateway.broadcastNotification).toHaveBeenCalledWith(
+        'brgy_1',
+        expect.objectContaining({
+          id: 'NT123456',
+          title: 'Composter 1 Removed',
+          message: 'Composter 1 was removed by Juan Dela Cruz.',
+        }),
+      );
     });
 
     it('succeeds and broadcasts removal even if MQTT publish fails while disconnected', async () => {
@@ -102,6 +148,26 @@ describe('MachinesService', () => {
         machineId: 'M123456',
         barangayId: 'brgy_1',
       });
+      expect(prisma.notification.deleteMany).toHaveBeenCalledWith({
+        where: { machineId: 'M123456', type: 'manual_override' },
+      });
+      expect(prisma.notification.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          barangayId: 'brgy_1',
+          machineId: 'M123456',
+          type: 'machine',
+          title: 'Composter 1 Removed',
+          message: 'Composter 1 was removed by Juan Dela Cruz.',
+        }),
+      });
+      expect(telemetryGateway.broadcastNotification).toHaveBeenCalledWith(
+        'brgy_1',
+        expect.objectContaining({
+          id: 'NT123456',
+          title: 'Composter 1 Removed',
+          message: 'Composter 1 was removed by Juan Dela Cruz.',
+        }),
+      );
     });
 
     it('rejects removal with 409 Conflict when an active batch exists', async () => {
