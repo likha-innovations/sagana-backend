@@ -131,9 +131,23 @@ export class UsersService {
           },
           include: { barangay: barangayProfile },
         });
-      } catch (err) {
+      } catch (err: unknown) {
+        const clerkErr = err as {
+          status?: number;
+          errors?: Array<{ code?: string }>;
+        };
+        const isNotFound =
+          clerkErr?.status === 404 ||
+          clerkErr?.errors?.[0]?.code === 'resource_not_found';
+        if (isNotFound) {
+          this.logger.warn(
+            `Clerk user ${userId} no longer exists during profile sync`,
+            UsersService.name,
+          );
+          throw new UnauthorizedException('Account no longer exists');
+        }
         this.logger.warn(
-          `Failed to auto-sync user ${userId} from Clerk: ${err}`,
+          `Failed to auto-sync user ${userId} from Clerk: ${String(err)}`,
           UsersService.name,
         );
         throw new NotFoundException('User profile not found');
@@ -776,6 +790,7 @@ export class UsersService {
       await this.prisma.user.deleteMany({
         where: { id: operatorId, role: 'operator' },
       });
+      this.telemetryGateway?.disconnectUser(operatorId);
     }
 
     if (deleteAdminInClerk) {
@@ -785,6 +800,7 @@ export class UsersService {
     await this.prisma.user.deleteMany({
       where: { id: adminId, role: 'admin' },
     });
+    this.telemetryGateway?.disconnectUser(adminId);
 
     return {
       found: true,

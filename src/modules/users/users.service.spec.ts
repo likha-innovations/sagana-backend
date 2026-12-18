@@ -248,6 +248,32 @@ describe('UsersService', () => {
       expect(args.update.role).toBe('superadmin');
       expect(args.update.barangayId).toBeNull();
     });
+
+    it('throws UnauthorizedException when Clerk returns 404 during JIT sync', async () => {
+      prismaService.user.findUnique.mockResolvedValue(null);
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: {
+          getUser: jest.fn().mockRejectedValue({ status: 404 }),
+        },
+      } as never);
+
+      await expect(service.getProfile('user_deleted')).rejects.toThrow(
+        'Account no longer exists',
+      );
+    });
+
+    it('throws NotFoundException on non-404 Clerk failure during JIT sync', async () => {
+      prismaService.user.findUnique.mockResolvedValue(null);
+      jest.mocked(createClerkClient).mockReturnValue({
+        users: {
+          getUser: jest.fn().mockRejectedValue(new Error('Clerk unavailable')),
+        },
+      } as never);
+
+      await expect(service.getProfile('user_err')).rejects.toThrow(
+        'User profile not found',
+      );
+    });
   });
 
   describe('updateProfile', () => {
@@ -737,6 +763,9 @@ describe('UsersService', () => {
         expect(prismaService.user.deleteMany).toHaveBeenCalledWith({
           where: { id: 'user_admin_1', role: 'admin' },
         });
+        expect(telemetryGateway.disconnectUser).toHaveBeenCalledWith(
+          'user_admin_1',
+        );
         expect(res).toEqual({
           id: 'user_admin_1',
           barangayId: null,
@@ -788,6 +817,9 @@ describe('UsersService', () => {
         expect(prismaService.user.deleteMany).toHaveBeenCalledWith({
           where: { id: 'user_admin_1', role: 'admin' },
         });
+        expect(telemetryGateway.disconnectUser).toHaveBeenCalledWith(
+          'user_admin_1',
+        );
         expect(res).toEqual({
           id: 'user_admin_1',
           barangayId: null,
@@ -851,6 +883,15 @@ describe('UsersService', () => {
         expect(prismaService.user.deleteMany).toHaveBeenCalledWith({
           where: { id: 'user_admin_1', role: 'admin' },
         });
+        expect(telemetryGateway.disconnectUser).toHaveBeenCalledWith(
+          'user_op_1',
+        );
+        expect(telemetryGateway.disconnectUser).toHaveBeenCalledWith(
+          'user_op_2',
+        );
+        expect(telemetryGateway.disconnectUser).toHaveBeenCalledWith(
+          'user_admin_1',
+        );
         expect(res).toEqual({
           id: 'user_admin_1',
           barangayId: 'brgy_176',
