@@ -154,6 +154,38 @@ describe('ClerkAuthGuard', () => {
     });
   });
 
+  it('rethrows UnauthorizedException when JIT sync reports account no longer exists', async () => {
+    const context = createMockContext({ authorization: 'Bearer valid_token' });
+    jest
+      .mocked(verifyToken)
+      .mockResolvedValue({ sub: 'user_deleted' } as never);
+    prisma.user.findUnique.mockResolvedValue(null);
+    usersService.getProfile.mockRejectedValue(
+      new UnauthorizedException('Account no longer exists'),
+    );
+
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      new UnauthorizedException('Account no longer exists'),
+    );
+  });
+
+  it('throws UnauthorizedException when authenticated user is deleting', async () => {
+    const context = createMockContext({ authorization: 'Bearer valid_token' });
+    jest
+      .mocked(verifyToken)
+      .mockResolvedValue({ sub: 'user_deleting' } as never);
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user_deleting',
+      role: 'operator',
+      barangayId: 'brgy_1',
+      status: 'deleting',
+    });
+
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      new UnauthorizedException('Account is being deleted'),
+    );
+  });
+
   it('allows dev token bypass in development when ENABLE_DEV_AUTH_BYPASS is true', async () => {
     const originalNodeEnv = process.env.NODE_ENV;
     const originalBypass = process.env.ENABLE_DEV_AUTH_BYPASS;

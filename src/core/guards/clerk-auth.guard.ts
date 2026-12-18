@@ -114,7 +114,10 @@ export class ClerkAuthGuard implements CanActivate {
           barangayId: profile.barangayId,
           status: profile.status,
         };
-      } catch {
+      } catch (err) {
+        if (err instanceof UnauthorizedException) {
+          throw err;
+        }
         user = null;
       }
     }
@@ -128,6 +131,9 @@ export class ClerkAuthGuard implements CanActivate {
     };
     if (request.user.status === 'suspended') {
       throw new ForbiddenException('Account is suspended');
+    }
+    if (request.user.status === 'deleting') {
+      throw new UnauthorizedException('Account is being deleted');
     }
     return true;
   }
