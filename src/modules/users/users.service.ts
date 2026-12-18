@@ -527,7 +527,7 @@ export class UsersService {
     }
     if (admin.status === 'pending') {
       throw new ConflictException(
-        'Cannot suspend or restore a pending admin; cancel or delete the invite instead.',
+        'Cannot suspend or restore a pending admin. Wait for password activation to complete, or delete the account if it is an unused invite (deleting a barangay’s sole admin also deletes its operators).',
       );
     }
 
@@ -541,6 +541,11 @@ export class UsersService {
       await clerk.users.updateUserMetadata(adminId, {
         publicMetadata: { status },
       });
+      if (status === 'suspended' && clerk.users?.banUser) {
+        await clerk.users.banUser(adminId);
+      } else if (status === 'active' && clerk.users?.unbanUser) {
+        await clerk.users.unbanUser(adminId);
+      }
     }
 
     const updated = await this.prisma.user.update({
