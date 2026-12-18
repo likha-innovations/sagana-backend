@@ -1512,6 +1512,20 @@ describe('UsersService', () => {
       }
     });
 
+    it('updateAdminStatus rejects pending admin with ConflictException', async () => {
+      prismaService.user.findFirst.mockResolvedValue({
+        id: 'user_admin_1',
+        status: 'pending',
+      });
+
+      await expect(
+        service.updateAdminStatus('user_admin_1', 'suspended'),
+      ).rejects.toMatchObject({
+        status: 409,
+      });
+      expect(prismaService.user.update).not.toHaveBeenCalled();
+    });
+
     it('resetAdminPassword updates Clerk, sets status pending, and sends email', async () => {
       const prevSecret = process.env.CLERK_SECRET_KEY;
       const prevResend = process.env.RESEND_API_KEY;

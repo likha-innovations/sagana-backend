@@ -520,10 +520,15 @@ export class UsersService {
   async updateAdminStatus(adminId: string, status: 'active' | 'suspended') {
     const admin = await this.prisma.user.findFirst({
       where: { id: adminId, role: 'admin' },
-      select: { id: true },
+      select: { id: true, status: true },
     });
     if (!admin) {
       throw new NotFoundException('Admin not found');
+    }
+    if (admin.status === 'pending') {
+      throw new ConflictException(
+        'Cannot suspend or restore a pending admin; cancel or delete the invite instead.',
+      );
     }
 
     const clerk =
