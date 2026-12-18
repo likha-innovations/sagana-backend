@@ -16,7 +16,10 @@ import {
   extractSensorMetrics,
 } from '../telemetry/sensor-payload.util';
 import { TelemetryGateway } from '../telemetry/telemetry.gateway';
-import type { RegisterMachineDto } from './dto/register-machine.dto';
+import {
+  normalizeDeviceIdentifier,
+  type RegisterMachineDto,
+} from './dto/register-machine.dto';
 import type { SuperadminRegisterMachineDto } from './dto/superadmin-register-machine.dto';
 import type { UpdateMachineDto } from './dto/update-machine.dto';
 import type { AutomationLogsQueryDto } from './dto/automation-logs-query.dto';
@@ -232,9 +235,10 @@ export class MachinesService {
       );
     }
 
-    // 2. Check for duplicate MAC
-    const existing = await this.prisma.machine.findUnique({
-      where: { macAddress: dto.macAddress },
+    // 2. Check for duplicate MAC (case-insensitive to match superadmin pre-allocation)
+    const normalizedMac = normalizeDeviceIdentifier(dto.macAddress);
+    const existing = await this.prisma.machine.findFirst({
+      where: { macAddress: { equals: normalizedMac, mode: 'insensitive' } },
     });
 
     const trimmedName = dto.name?.trim();
@@ -248,9 +252,10 @@ export class MachinesService {
 
       // Same barangay: device was re-provisioned (NVS wiped), keep old name unless provided
       const machine = await this.prisma.machine.update({
-        where: { macAddress: dto.macAddress },
+        where: { id: existing.id },
         data: {
           ...(trimmedName ? { name: trimmedName } : {}),
+          macAddress: normalizedMac,
           wifiSsid: dto.wifiSsid,
           status: 'offline',
           removedAt: null,
@@ -278,13 +283,13 @@ export class MachinesService {
 
     // 3. Create the machine (fallback to MAC-derived name when registered before naming step)
     const barangayId = user.barangayId;
-    const defaultName = `SAGANA-${dto.macAddress.replace(/:/g, '').slice(-4).toUpperCase()}`;
+    const defaultName = `SAGANA-${normalizedMac.replace(/:/g, '').slice(-4).toUpperCase()}`;
     const machine = await createWithUniqueIdRetry(() =>
       this.prisma.machine.create({
         data: {
           id: generateId('M'),
           barangayId,
-          macAddress: dto.macAddress,
+          macAddress: normalizedMac,
           name: trimmedName || defaultName,
           wifiSsid: dto.wifiSsid,
           status: 'offline',
@@ -328,6 +333,12 @@ export class MachinesService {
     if (existing && existing.removedAt === null) {
       throw new ConflictException(
         'Machine with this MAC address is already registered',
+      );
+    }
+
+    if (existing && existing.barangayId !== barangay.id) {
+      throw new ConflictException(
+        'This machine is already registered to a different barangay.',
       );
     }
 
@@ -392,10 +403,11 @@ export class MachinesService {
     machineId: string,
     query: AutomationLogsQueryDto,
   ) {
-    await this.findOne(userId, machineId);
+    const machine = await this.findOne(userId, machineId);
 
     const where: Prisma.NotificationWhereInput = {
       machineId,
+      barangayId: machine.barangayId,
       type: 'automation',
       ...(query.batchId ? { batchId: query.batchId } : {}),
     };

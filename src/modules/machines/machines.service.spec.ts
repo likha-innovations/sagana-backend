@@ -278,6 +278,7 @@ describe('MachinesService', () => {
       });
       prisma.machine.findFirst.mockResolvedValueOnce({
         id: 'M_REMOVED',
+        barangayId: 'brgy_176',
         removedAt: new Date('2026-12-16T00:00:00.000Z'),
       });
       prisma.machine.updateMany.mockResolvedValueOnce({ count: 0 });
@@ -288,6 +289,63 @@ describe('MachinesService', () => {
           barangayId: 'brgy_176',
         }),
       ).rejects.toThrow(ConflictException);
+    });
+
+    it('registerForSuperAdmin rejects restoring a removed machine into a different barangay', async () => {
+      prisma.barangay.findUnique.mockResolvedValueOnce({
+        id: 'brgy_200',
+        name: 'Barangay 200',
+      });
+      prisma.machine.findFirst.mockResolvedValueOnce({
+        id: 'M_REMOVED',
+        barangayId: 'brgy_176',
+        removedAt: new Date('2026-12-16T00:00:00.000Z'),
+      });
+
+      await expect(
+        service.registerForSuperAdmin({
+          macAddress: 'AA:BB:CC:DD:EE:FF',
+          barangayId: 'brgy_200',
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.machine.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('register normalizes lowercase MAC and matches existing uppercase allocation', async () => {
+      prisma.user.findUnique.mockResolvedValueOnce({ barangayId: 'brgy_176' });
+      prisma.machine.findFirst.mockResolvedValueOnce({
+        id: 'M_PREALLOC',
+        barangayId: 'brgy_176',
+        macAddress: 'AA:BB:CC:DD:EE:FF',
+        name: 'SAGANA-EEFF',
+      });
+      prisma.machine.update.mockResolvedValueOnce({
+        id: 'M_PREALLOC',
+        barangayId: 'brgy_176',
+        macAddress: 'AA:BB:CC:DD:EE:FF',
+        name: 'SAGANA-EEFF',
+        wifiSsid: 'SaganaNet',
+        status: 'offline',
+        createdAt: new Date('2026-12-17T06:00:00.000Z'),
+      });
+
+      const res = await service.register('user_1', {
+        macAddress: 'aa:bb:cc:dd:ee:ff',
+        wifiSsid: 'SaganaNet',
+      });
+
+      expect(prisma.machine.findFirst).toHaveBeenCalledWith({
+        where: {
+          macAddress: { equals: 'AA:BB:CC:DD:EE:FF', mode: 'insensitive' },
+        },
+      });
+      expect(prisma.machine.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'M_PREALLOC' },
+        }),
+      );
+      expect(prisma.machine.create).not.toHaveBeenCalled();
+      expect(res.id).toBe('M_PREALLOC');
     });
   });
 });

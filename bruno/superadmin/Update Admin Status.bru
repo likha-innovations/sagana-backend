@@ -1,0 +1,25 @@
+meta {
+  name: Update Admin Status
+  type: http
+  seq: 10
+}
+
+patch {
+  url: {{baseUrl}}/superadmin/admins/:id/status
+  body: json
+  auth: bearer
+}
+
+params:path {
+  id: user_123
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "status": "suspended"
+  }
+}

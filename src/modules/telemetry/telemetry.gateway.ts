@@ -96,6 +96,17 @@ export class TelemetryGateway
           const room = `barangay:${devUser.barangayId}`;
           await client.join(room);
           await client.join(`user:${devUser.id}`);
+          const latestDevUser = await this.prisma.user.findUnique({
+            where: { id: devUser.id },
+            select: { status: true },
+          });
+          if (latestDevUser?.status === 'suspended') {
+            this.logger.warn(
+              `Rejecting suspended user socket after join (dev): ${client.id} (User: ${devUser.id})`,
+            );
+            client.disconnect(true);
+            return;
+          }
           client.data.userId = devUser.id;
           client.data.barangayId = devUser.barangayId;
           this.logger.log(
@@ -133,6 +144,17 @@ export class TelemetryGateway
       const room = `barangay:${user.barangayId}`;
       await client.join(room);
       await client.join(`user:${user.id}`);
+      const latestUser = await this.prisma.user.findUnique({
+        where: { id: user.id },
+        select: { status: true },
+      });
+      if (latestUser?.status === 'suspended') {
+        this.logger.warn(
+          `Rejecting suspended user socket after join: ${client.id} (User: ${user.id})`,
+        );
+        client.disconnect(true);
+        return;
+      }
       client.data.userId = user.id;
       client.data.barangayId = user.barangayId;
 

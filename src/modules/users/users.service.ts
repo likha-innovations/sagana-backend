@@ -565,6 +565,11 @@ export class UsersService {
     if (!admin) {
       throw new NotFoundException('Admin not found');
     }
+    if (admin.status === 'suspended') {
+      throw new ConflictException(
+        'Cannot reset password for a suspended admin. Restore the account first.',
+      );
+    }
 
     const temporaryPassword = `${randomBytes(9).toString('base64url')}!A1`;
 
@@ -578,7 +583,9 @@ export class UsersService {
       await clerk.users.updateUserMetadata(adminId, {
         publicMetadata: { status: 'pending' },
       });
-      await this.revokeActiveClerkSessions(clerk, adminId);
+      await this.revokeActiveClerkSessions(clerk, adminId, {
+        throwOnError: true,
+      });
     }
 
     await this.prisma.user.update({
@@ -602,23 +609,40 @@ export class UsersService {
   private async revokeActiveClerkSessions(
     clerk: ReturnType<typeof createClerkClient>,
     userId: string,
+    options?: { throwOnError?: boolean },
   ) {
     if (!clerk.sessions?.getSessionList || !clerk.sessions?.revokeSession) {
       return;
     }
     try {
-      const list = await clerk.sessions.getSessionList({
-        userId,
-        status: 'active',
-      });
+      const limit = 100;
+      let offset = 0;
+      const sessionIds = new Set<string>();
+      while (true) {
+        const list = await clerk.sessions.getSessionList({
+          userId,
+          status: 'active',
+          limit,
+          offset,
+        });
+        const page = list?.data ?? [];
+        for (const s of page) {
+          sessionIds.add(s.id);
+        }
+        if (page.length < limit) break;
+        offset += page.length;
+      }
       await Promise.all(
-        (list?.data ?? []).map((s) => clerk.sessions.revokeSession(s.id)),
+        [...sessionIds].map((id) => clerk.sessions.revokeSession(id)),
       );
     } catch (err) {
       this.logger.warn(
         `Failed to revoke active Clerk sessions for ${userId}: ${err}`,
         UsersService.name,
       );
+      if (options?.throwOnError) {
+        throw err;
+      }
     }
   }
 
@@ -848,9 +872,17 @@ export class UsersService {
                 userId,
                 password: newPassword,
               });
-              const reconciled = await this.prisma.user.update({
-                where: { id: userId },
+              const activated = await this.prisma.user.updateMany({
+                where: { id: userId, status: 'pending' },
                 data: { status: 'active' },
+              });
+              if (activated.count !== 1) {
+                throw new ForbiddenException(
+                  'Account is no longer pending activation',
+                );
+              }
+              const reconciled = await this.prisma.user.findUniqueOrThrow({
+                where: { id: userId },
                 include: { barangay: barangayProfile },
               });
               return presentUser(reconciled);
@@ -890,16 +922,25 @@ export class UsersService {
       throw err;
     }
 
-    const updated = isPending
-      ? await this.prisma.user.update({
-          where: { id: userId },
-          data: { status: 'active' },
-          include: { barangay: barangayProfile },
-        })
-      : await this.prisma.user.findUniqueOrThrow({
-          where: { id: userId },
-          include: { barangay: barangayProfile },
-        });
+    let updated;
+    if (isPending) {
+      const activated = await this.prisma.user.updateMany({
+        where: { id: userId, status: 'pending' },
+        data: { status: 'active' },
+      });
+      if (activated.count !== 1) {
+        throw new ForbiddenException('Account is no longer pending activation');
+      }
+      updated = await this.prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        include: { barangay: barangayProfile },
+      });
+    } else {
+      updated = await this.prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        include: { barangay: barangayProfile },
+      });
+    }
     return presentUser(updated);
   }
 

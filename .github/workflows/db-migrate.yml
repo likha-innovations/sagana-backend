@@ -18,10 +18,6 @@ on:
           - "staging"
           - "production"
 
-concurrency:
-  group: db-migrate-${{ github.ref }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
@@ -29,6 +25,9 @@ jobs:
   migrate-staging:
     name: Migrate Neon Staging (dev)
     if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && inputs.target == 'staging') }}
+    concurrency:
+      group: db-migrate-staging
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: staging
     steps:
@@ -63,7 +62,10 @@ jobs:
 
   migrate-production:
     name: Migrate Neon Production (main)
-    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.target == 'production') }}
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.target == 'production' && github.ref == 'refs/heads/main') }}
+    concurrency:
+      group: db-migrate-production
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: production
     steps:
