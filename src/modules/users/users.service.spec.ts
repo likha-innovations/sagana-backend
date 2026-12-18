@@ -1524,6 +1524,9 @@ describe('UsersService', () => {
         service.updateAdminStatus('user_admin_1', 'suspended'),
       ).rejects.toMatchObject({
         status: 409,
+        message: expect.stringMatching(
+          /password activation.*sole admin.*operators/i,
+        ),
       });
       expect(prismaService.user.update).not.toHaveBeenCalled();
     });
