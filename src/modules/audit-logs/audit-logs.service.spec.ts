@@ -306,6 +306,36 @@ describe('AuditLogsService', () => {
         }),
       );
     });
+
+    it('filters by entityId for superadmin and preserves barangay scope for admin', async () => {
+      await service.findAll(superAdminUser, {
+        entityId: 'user_admin_1',
+        limit: 50,
+        offset: 0,
+      });
+
+      expect(prisma.auditLog.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { entityId: 'user_admin_1' },
+        }),
+      );
+
+      await service.findAll(adminUser, {
+        entityId: 'user_op_1',
+        limit: 50,
+        offset: 0,
+      });
+
+      expect(prisma.auditLog.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            barangayId: 'brgy_1',
+            actorRole: { in: ['operator', 'admin'] },
+            entityId: 'user_op_1',
+          },
+        }),
+      );
+    });
   });
 
   describe('AuditLogQuerySchema', () => {

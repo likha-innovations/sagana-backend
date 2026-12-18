@@ -1,0 +1,22 @@
+meta {
+  name: Superadmin Register Machine
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/superadmin/machines
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "macAddress": "AA:BB:CC:DD:EE:FF",
+    "barangayId": "B-7K9P"
+  }
+}

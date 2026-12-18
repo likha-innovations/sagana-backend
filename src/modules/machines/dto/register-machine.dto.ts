@@ -1,6 +1,16 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod/v4';
 
+export const DEVICE_ID_REGEX =
+  /^(([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
+
+export function normalizeDeviceIdentifier(val: string): string {
+  const trimmed = val.trim();
+  return trimmed.includes(':') || trimmed.split('-').length === 6
+    ? trimmed.replace(/-/g, ':').toUpperCase()
+    : trimmed;
+}
+
 export const RegisterMachineSchema = z.object({
   name: z
     .string()
@@ -10,11 +20,12 @@ export const RegisterMachineSchema = z.object({
     .optional(),
   macAddress: z
     .string()
+    .trim()
     .min(1, 'Device identifier is required')
-    .regex(
-      /^(([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/,
-      'Invalid MAC address or device identifier format',
-    ),
+    .transform(normalizeDeviceIdentifier)
+    .refine((val) => DEVICE_ID_REGEX.test(val), {
+      message: 'Invalid MAC address or device identifier format',
+    }),
   wifiSsid: z.string().min(1, 'WiFi SSID is required'),
 });
 

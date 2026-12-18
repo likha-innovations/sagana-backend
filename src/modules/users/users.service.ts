@@ -4,9 +4,12 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
+import { TelemetryGateway } from '../telemetry/telemetry.gateway';
 import { createClerkClient } from '@clerk/backend';
 import { randomBytes } from 'node:crypto';
 import { normalizeBarangayCode } from '../barangays/barangay-code';
@@ -32,6 +35,7 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly logger: LoggerService,
+    @Optional() private readonly telemetryGateway?: TelemetryGateway,
   ) {}
 
   async getProfile(userId: string) {
@@ -479,6 +483,169 @@ export class UsersService {
     return admins.map(presentUser);
   }
 
+  async updateAdmin(
+    adminId: string,
+    data: { firstName: string; lastName: string },
+  ) {
+    const admin = await this.prisma.user.findFirst({
+      where: { id: adminId, role: 'admin' },
+      select: { id: true },
+    });
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
+
+    if (process.env.CLERK_SECRET_KEY && !adminId.startsWith('dev_')) {
+      const clerk = createClerkClient({
+        secretKey: process.env.CLERK_SECRET_KEY,
+      });
+      await clerk.users.updateUser(adminId, {
+        firstName: data.firstName,
+        lastName: data.lastName,
+      });
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: adminId },
+      data: {
+        firstName: data.firstName,
+        lastName: data.lastName,
+      },
+      include: { barangay: barangayProfile },
+    });
+
+    return presentUser(updated);
+  }
+
+  async updateAdminStatus(adminId: string, status: 'active' | 'suspended') {
+    const admin = await this.prisma.user.findFirst({
+      where: { id: adminId, role: 'admin' },
+      select: { id: true },
+    });
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
+
+    const clerk =
+      process.env.CLERK_SECRET_KEY && !adminId.startsWith('dev_')
+        ? createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY })
+        : null;
+
+    if (clerk) {
+      // ponytail: updateUserMetadata merges publicMetadata natively without a separate getUser call
+      await clerk.users.updateUserMetadata(adminId, {
+        publicMetadata: { status },
+      });
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: adminId },
+      data: {
+        status,
+        archivedAt: status === 'suspended' ? new Date() : null,
+      },
+      include: { barangay: barangayProfile },
+    });
+
+    if (status === 'suspended') {
+      if (clerk) {
+        await this.revokeActiveClerkSessions(clerk, adminId);
+      }
+      this.telemetryGateway?.disconnectUser(adminId);
+    }
+
+    return presentUser(updated);
+  }
+
+  async resetAdminPassword(adminId: string) {
+    const admin = await this.prisma.user.findFirst({
+      where: { id: adminId, role: 'admin' },
+      include: { barangay: barangayProfile },
+    });
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
+    if (admin.status === 'suspended') {
+      throw new ConflictException(
+        'Cannot reset password for a suspended admin. Restore the account first.',
+      );
+    }
+
+    const temporaryPassword = `${randomBytes(9).toString('base64url')}!A1`;
+
+    if (process.env.CLERK_SECRET_KEY && !adminId.startsWith('dev_')) {
+      const clerk = createClerkClient({
+        secretKey: process.env.CLERK_SECRET_KEY,
+      });
+      await clerk.users.updateUser(adminId, {
+        password: temporaryPassword,
+      });
+      await clerk.users.updateUserMetadata(adminId, {
+        publicMetadata: { status: 'pending' },
+      });
+      await this.revokeActiveClerkSessions(clerk, adminId, {
+        throwOnError: true,
+      });
+    }
+
+    await this.prisma.user.update({
+      where: { id: adminId },
+      data: { status: 'pending' },
+    });
+
+    const emailSent = await this.sendAdminInviteEmail(
+      admin.email,
+      temporaryPassword,
+      admin.barangay?.name ?? 'your barangay',
+      admin.firstName ?? undefined,
+    );
+
+    return {
+      emailSent,
+      temporaryPassword,
+    };
+  }
+
+  private async revokeActiveClerkSessions(
+    clerk: ReturnType<typeof createClerkClient>,
+    userId: string,
+    options?: { throwOnError?: boolean },
+  ) {
+    if (!clerk.sessions?.getSessionList || !clerk.sessions?.revokeSession) {
+      return;
+    }
+    try {
+      const limit = 100;
+      let offset = 0;
+      const sessionIds = new Set<string>();
+      while (true) {
+        const list = await clerk.sessions.getSessionList({
+          userId,
+          status: 'active',
+          limit,
+          offset,
+        });
+        const page = list?.data ?? [];
+        for (const s of page) {
+          sessionIds.add(s.id);
+        }
+        if (page.length < limit) break;
+        offset += page.length;
+      }
+      await Promise.all(
+        [...sessionIds].map((id) => clerk.sessions.revokeSession(id)),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Failed to revoke active Clerk sessions for ${userId}: ${err}`,
+        UsersService.name,
+      );
+      if (options?.throwOnError) {
+        throw err;
+      }
+    }
+  }
+
   async deleteAdmin(adminId: string) {
     const result = await this.cascadeDeleteAdmin(adminId, true);
 
@@ -667,6 +834,29 @@ export class UsersService {
       throw new BadRequestException('Current password is required');
     }
 
+    if (isPending && !currentPassword && !userId.startsWith('dev_')) {
+      const sessionId = typeof user === 'string' ? undefined : user.sessionId;
+      if (!sessionId) {
+        throw new UnauthorizedException(
+          'Active session required to complete password reset',
+        );
+      }
+      let sessionStatus: string | undefined;
+      try {
+        const session = await clerk.sessions.getSession(sessionId);
+        sessionStatus = session?.status;
+      } catch {
+        throw new UnauthorizedException(
+          'Session has been revoked; sign in with your temporary password',
+        );
+      }
+      if (sessionStatus !== 'active') {
+        throw new UnauthorizedException(
+          'Session has been revoked; sign in with your temporary password',
+        );
+      }
+    }
+
     let clerkUser: Awaited<ReturnType<typeof clerk.users.getUser>> | null =
       null;
     if (currentPassword) {
@@ -682,9 +872,17 @@ export class UsersService {
                 userId,
                 password: newPassword,
               });
-              const reconciled = await this.prisma.user.update({
-                where: { id: userId },
+              const activated = await this.prisma.user.updateMany({
+                where: { id: userId, status: 'pending' },
                 data: { status: 'active' },
+              });
+              if (activated.count !== 1) {
+                throw new ForbiddenException(
+                  'Account is no longer pending activation',
+                );
+              }
+              const reconciled = await this.prisma.user.findUniqueOrThrow({
+                where: { id: userId },
                 include: { barangay: barangayProfile },
               });
               return presentUser(reconciled);
@@ -724,16 +922,25 @@ export class UsersService {
       throw err;
     }
 
-    const updated = isPending
-      ? await this.prisma.user.update({
-          where: { id: userId },
-          data: { status: 'active' },
-          include: { barangay: barangayProfile },
-        })
-      : await this.prisma.user.findUniqueOrThrow({
-          where: { id: userId },
-          include: { barangay: barangayProfile },
-        });
+    let updated;
+    if (isPending) {
+      const activated = await this.prisma.user.updateMany({
+        where: { id: userId, status: 'pending' },
+        data: { status: 'active' },
+      });
+      if (activated.count !== 1) {
+        throw new ForbiddenException('Account is no longer pending activation');
+      }
+      updated = await this.prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        include: { barangay: barangayProfile },
+      });
+    } else {
+      updated = await this.prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        include: { barangay: barangayProfile },
+      });
+    }
     return presentUser(updated);
   }
 

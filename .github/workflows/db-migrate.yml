@@ -1,0 +1,99 @@
+name: Database Migrate
+
+on:
+  push:
+    branches: ["dev", "main"]
+    paths:
+      - "prisma/migrations/**"
+      - "prisma/schema.prisma"
+      - ".github/workflows/db-migrate.yml"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Target database environment"
+        required: true
+        type: choice
+        default: "staging"
+        options:
+          - "staging"
+          - "production"
+
+permissions:
+  contents: read
+
+jobs:
+  migrate-staging:
+    name: Migrate Neon Staging (dev)
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && inputs.target == 'staging') }}
+    concurrency:
+      group: db-migrate-staging
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Verify STAGING_DATABASE_URL secret
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Missing STAGING_DATABASE_URL secret (use Neon's direct unpooled connection string)."
+            exit 1
+          fi
+
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Deploy Prisma Migrations (Staging)
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        run: pnpm db:migrate:deploy
+
+  migrate-production:
+    name: Migrate Neon Production (main)
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.target == 'production' && github.ref == 'refs/heads/main') }}
+    concurrency:
+      group: db-migrate-production
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Verify PROD_DATABASE_URL secret
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Missing PROD_DATABASE_URL secret (use Neon's direct unpooled connection string)."
+            exit 1
+          fi
+
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Deploy Prisma Migrations (Production)
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+        run: pnpm db:migrate:deploy

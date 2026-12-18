@@ -3,6 +3,7 @@ export interface RequestUser {
   role: string;
   barangayId: string | null;
   status: string;
+  sessionId?: string;
 }
 
 declare global {

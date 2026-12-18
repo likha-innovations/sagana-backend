@@ -14,6 +14,7 @@ export const AuditLogQuerySchema = z.object({
   actorId: z.string().trim().min(1).optional(),
   action: z.string().trim().min(1).optional(),
   entityType: z.string().trim().min(1).optional(),
+  entityId: z.string().trim().min(1).optional(),
   from: dateStringSchema.optional(),
   to: dateStringSchema.optional(),
   offset: z.coerce.number().int().min(0).max(100000).default(0),

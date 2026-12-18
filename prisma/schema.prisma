@@ -29,6 +29,7 @@ model User {
   email      String    @unique
   role       String    @default("operator")
   status     String    @default("active")
+  archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
 
   barangay Barangay? @relation(fields: [barangayId], references: [id])
@@ -37,22 +38,22 @@ model User {
 }
 
 model Machine {
-  id         String    @id @default(cuid()) @map("machine_id")
-  barangayId String    @map("barangay_id")
-  macAddress String    @unique @map("mac_address")
-  name       String
-  status     String    @default("offline")
-  wifiSsid   String?   @map("wifi_ssid")
-  lastSeen   DateTime? @map("last_seen")
+  id            String    @id @default(cuid()) @map("machine_id")
+  barangayId    String    @map("barangay_id")
+  macAddress    String    @unique @map("mac_address")
+  name          String
+  status        String    @default("offline")
+  wifiSsid      String?   @map("wifi_ssid")
+  lastSeen      DateTime? @map("last_seen")
   createdAt     DateTime  @default(now()) @map("created_at")
   removedAt     DateTime? @map("removed_at")
   configuration Json?     @default("{}") @map("configuration")
   liveState     Json?     @map("live_state")
 
-  barangay       Barangay       @relation(fields: [barangayId], references: [id])
-  batches        CompostBatch[]
-  sensors        Sensor[]
-  notifications  Notification[]
+  barangay      Barangay       @relation(fields: [barangayId], references: [id])
+  batches       CompostBatch[]
+  sensors       Sensor[]
+  notifications Notification[]
 
   @@map("machines")
 }

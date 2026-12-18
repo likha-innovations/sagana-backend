@@ -1,0 +1,26 @@
+meta {
+  name: Update Admin
+  type: http
+  seq: 9
+}
+
+patch {
+  url: {{baseUrl}}/superadmin/admins/:id
+  body: json
+  auth: bearer
+}
+
+params:path {
+  id: user_123
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "firstName": "Ana",
+    "lastName": "Santos"
+  }
+}

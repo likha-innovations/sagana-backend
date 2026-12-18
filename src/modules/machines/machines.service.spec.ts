@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { LoggerService } from '../../core/logger/logger.service';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
@@ -10,21 +10,37 @@ describe('MachinesService', () => {
   let service: MachinesService;
   let prisma: {
     user: { findUnique: jest.Mock };
-    machine: { findFirst: jest.Mock; update: jest.Mock };
+    barangay: { findUnique: jest.Mock };
+    machine: {
+      findMany: jest.Mock;
+      findFirst: jest.Mock;
+      findUnique: jest.Mock;
+      findUniqueOrThrow: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+      updateMany: jest.Mock;
+    };
     compostBatch: { findFirst: jest.Mock };
     sensorReading: { findFirst: jest.Mock };
     notification: { findFirst: jest.Mock };
   };
   let logger: { log: jest.Mock; warn: jest.Mock; error: jest.Mock };
   let mqttService: { publish: jest.Mock };
-  let telemetryGateway: { broadcastMachineRemoved: jest.Mock };
+  let telemetryGateway: {
+    broadcastMachineRemoved: jest.Mock;
+    broadcastMachineAdded: jest.Mock;
+  };
 
   beforeEach(async () => {
     prisma = {
       user: {
         findUnique: jest.fn().mockResolvedValue({ barangayId: 'brgy_1' }),
       },
+      barangay: {
+        findUnique: jest.fn(),
+      },
       machine: {
+        findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue({
           id: 'M123456',
           barangayId: 'brgy_1',
@@ -32,12 +48,16 @@ describe('MachinesService', () => {
           name: 'Composter 1',
           removedAt: null,
         }),
+        findUnique: jest.fn().mockResolvedValue(null),
+        findUniqueOrThrow: jest.fn(),
+        create: jest.fn(),
         update: jest.fn().mockResolvedValue({
           id: 'M123456',
           barangayId: 'brgy_1',
           macAddress: 'AA:BB:CC:DD:EE:FF',
           status: 'inactive',
         }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       compostBatch: { findFirst: jest.fn().mockResolvedValue(null) },
       sensorReading: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -45,7 +65,10 @@ describe('MachinesService', () => {
     };
     logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
     mqttService = { publish: jest.fn().mockResolvedValue(undefined) };
-    telemetryGateway = { broadcastMachineRemoved: jest.fn() };
+    telemetryGateway = {
+      broadcastMachineRemoved: jest.fn(),
+      broadcastMachineAdded: jest.fn(),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -149,6 +172,180 @@ describe('MachinesService', () => {
           targetEndTime: '2026-12-10T08:05:00.000Z',
         }),
       );
+    });
+  });
+
+  describe('findAll and registerForSuperAdmin', () => {
+    it('findAll includes barangay details', async () => {
+      prisma.machine.findMany.mockResolvedValueOnce([
+        {
+          id: 'M123',
+          barangayId: 'brgy_1',
+          macAddress: 'AA:BB:CC:DD:EE:FF',
+          name: 'SAGANA-EEFF',
+          status: 'offline',
+          barangay: { id: 'brgy_1', name: 'Barangay 176' },
+        },
+      ]);
+
+      const res = await service.findAll({
+        id: 'super_1',
+        role: 'superadmin',
+        barangayId: null,
+        status: 'active',
+      });
+
+      expect(res[0]).toEqual(
+        expect.objectContaining({
+          barangay: { id: 'brgy_1', name: 'Barangay 176' },
+        }),
+      );
+    });
+
+    it('registerForSuperAdmin creates machine and broadcasts', async () => {
+      prisma.barangay.findUnique.mockResolvedValueOnce({
+        id: 'brgy_176',
+        name: 'Barangay 176',
+      });
+      prisma.machine.findFirst.mockResolvedValueOnce(null);
+      prisma.machine.create.mockResolvedValueOnce({
+        id: 'M999999',
+        barangayId: 'brgy_176',
+        macAddress: 'AA:BB:CC:DD:EE:FF',
+        name: 'SAGANA-EEFF',
+        wifiSsid: null,
+        status: 'offline',
+        createdAt: new Date('2026-12-17T06:00:00.000Z'),
+        barangay: { id: 'brgy_176', name: 'Barangay 176' },
+      });
+
+      const res = await service.registerForSuperAdmin({
+        macAddress: 'AA:BB:CC:DD:EE:FF',
+        barangayId: 'brgy_176',
+      });
+
+      expect(prisma.machine.findFirst).toHaveBeenCalledWith({
+        where: {
+          macAddress: { equals: 'AA:BB:CC:DD:EE:FF', mode: 'insensitive' },
+        },
+      });
+      expect(prisma.machine.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            barangayId: 'brgy_176',
+            macAddress: 'AA:BB:CC:DD:EE:FF',
+          }),
+        }),
+      );
+      expect(telemetryGateway.broadcastMachineAdded).toHaveBeenCalledTimes(1);
+      expect(res.barangay).toEqual({ id: 'brgy_176', name: 'Barangay 176' });
+    });
+
+    it('registerForSuperAdmin throws 404 when barangay does not exist', async () => {
+      prisma.barangay.findUnique.mockResolvedValueOnce(null);
+
+      await expect(
+        service.registerForSuperAdmin({
+          macAddress: 'AA:BB:CC:DD:EE:FF',
+          barangayId: 'missing_brgy',
+        }),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('registerForSuperAdmin throws 409 when active machine MAC already exists (case-insensitive)', async () => {
+      prisma.barangay.findUnique.mockResolvedValueOnce({
+        id: 'brgy_176',
+        name: 'Barangay 176',
+      });
+      prisma.machine.findFirst.mockResolvedValueOnce({
+        id: 'M_EXISTING',
+        macAddress: 'aa:bb:cc:dd:ee:ff',
+        removedAt: null,
+      });
+
+      await expect(
+        service.registerForSuperAdmin({
+          macAddress: 'AA:BB:CC:DD:EE:FF',
+          barangayId: 'brgy_176',
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('registerForSuperAdmin throws 409 on concurrent restore race when updateMany updates 0 rows', async () => {
+      prisma.barangay.findUnique.mockResolvedValueOnce({
+        id: 'brgy_176',
+        name: 'Barangay 176',
+      });
+      prisma.machine.findFirst.mockResolvedValueOnce({
+        id: 'M_REMOVED',
+        barangayId: 'brgy_176',
+        removedAt: new Date('2026-12-16T00:00:00.000Z'),
+      });
+      prisma.machine.updateMany.mockResolvedValueOnce({ count: 0 });
+
+      await expect(
+        service.registerForSuperAdmin({
+          macAddress: 'AA:BB:CC:DD:EE:FF',
+          barangayId: 'brgy_176',
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('registerForSuperAdmin rejects restoring a removed machine into a different barangay', async () => {
+      prisma.barangay.findUnique.mockResolvedValueOnce({
+        id: 'brgy_200',
+        name: 'Barangay 200',
+      });
+      prisma.machine.findFirst.mockResolvedValueOnce({
+        id: 'M_REMOVED',
+        barangayId: 'brgy_176',
+        removedAt: new Date('2026-12-16T00:00:00.000Z'),
+      });
+
+      await expect(
+        service.registerForSuperAdmin({
+          macAddress: 'AA:BB:CC:DD:EE:FF',
+          barangayId: 'brgy_200',
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.machine.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('register normalizes lowercase MAC and matches existing uppercase allocation', async () => {
+      prisma.user.findUnique.mockResolvedValueOnce({ barangayId: 'brgy_176' });
+      prisma.machine.findFirst.mockResolvedValueOnce({
+        id: 'M_PREALLOC',
+        barangayId: 'brgy_176',
+        macAddress: 'AA:BB:CC:DD:EE:FF',
+        name: 'SAGANA-EEFF',
+      });
+      prisma.machine.update.mockResolvedValueOnce({
+        id: 'M_PREALLOC',
+        barangayId: 'brgy_176',
+        macAddress: 'AA:BB:CC:DD:EE:FF',
+        name: 'SAGANA-EEFF',
+        wifiSsid: 'SaganaNet',
+        status: 'offline',
+        createdAt: new Date('2026-12-17T06:00:00.000Z'),
+      });
+
+      const res = await service.register('user_1', {
+        macAddress: 'aa:bb:cc:dd:ee:ff',
+        wifiSsid: 'SaganaNet',
+      });
+
+      expect(prisma.machine.findFirst).toHaveBeenCalledWith({
+        where: {
+          macAddress: { equals: 'AA:BB:CC:DD:EE:FF', mode: 'insensitive' },
+        },
+      });
+      expect(prisma.machine.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'M_PREALLOC' },
+        }),
+      );
+      expect(prisma.machine.create).not.toHaveBeenCalled();
+      expect(res.id).toBe('M_PREALLOC');
     });
   });
 });
