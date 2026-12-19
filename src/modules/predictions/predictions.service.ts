@@ -96,7 +96,11 @@ export class PredictionsService {
     let response = await this.client.predictBatch(payload);
 
     // On first transition into Cooling, immediately re-run with full history so Model 2 has Day 1..now.
-    if (!isCooling && response.predicted_phase === 'cooling') {
+    if (
+      !isCooling &&
+      response.status === 'valid' &&
+      response.predicted_phase === 'cooling'
+    ) {
       try {
         const fullRows = await this.fetchReadingsSince(
           batch.id,
@@ -108,7 +112,19 @@ export class PredictionsService {
           fullRows,
         );
         if (fullPayload) {
-          response = await this.client.predictBatch(fullPayload);
+          const fullResponse = await this.client.predictBatch(fullPayload);
+          // ponytail: keep initial valid Cooling result instead of dropping phase advance on non-valid follow-up
+          if (
+            fullResponse.status === 'valid' &&
+            fullResponse.predicted_phase === 'cooling'
+          ) {
+            response = fullResponse;
+          } else {
+            this.logger.warn(
+              `Cooling follow-up for ${batch.id} returned ${fullResponse.status} (${fullResponse.reason}); keeping initial Cooling result`,
+              PredictionsService.name,
+            );
+          }
         }
       } catch (err) {
         this.logger.warn(

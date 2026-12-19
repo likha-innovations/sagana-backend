@@ -30,7 +30,8 @@ describe('PredictionsService', () => {
     $transaction: (fn: (value: typeof tx) => unknown) => fn(tx),
   };
   const client = { predictBatch: jest.fn() };
-  const logger = { warn: jest.fn() } as unknown as LoggerService;
+  const loggerWarn = jest.fn();
+  const logger = { warn: loggerWarn } as unknown as LoggerService;
 
   const service = new PredictionsService(
     prisma as unknown as PrismaService,
@@ -138,6 +139,59 @@ describe('PredictionsService', () => {
         status: 'active',
       }),
     });
+  });
+
+  it('keeps initial valid Cooling result when full-history follow-up is non-valid', async () => {
+    const startDate = new Date('2026-11-01T00:00:00Z');
+    compostBatch.findFirst.mockResolvedValue({
+      id: 'CB1',
+      status: 'active',
+      completionDate: null,
+      startDate,
+      machine: { id: 'M1', name: 'SAGANA-1', barangayId: 'BR1' },
+      compostingPhases: [{ phaseName: 'Thermophilic Phase', status: 'active' }],
+    });
+    sensorReading.findMany.mockResolvedValue([
+      { recordedAt: new Date('2026-11-15T10:00:00Z'), payload: validPayload },
+    ]);
+    client.predictBatch
+      .mockResolvedValueOnce({
+        predicted_phase: 'cooling',
+        batch_id: 'CB1',
+        machine_id: null,
+        confidence_score: 0.9,
+        status: 'valid',
+        reason: 'prediction_generated',
+        estimated_cooling_days_remaining: null,
+        is_stabilized: false,
+      })
+      .mockResolvedValueOnce({
+        predicted_phase: null,
+        batch_id: 'CB1',
+        machine_id: null,
+        confidence_score: null,
+        status: 'guarded',
+        reason: 'insufficient_history',
+        estimated_cooling_days_remaining: null,
+        is_stabilized: false,
+      });
+    batchPrediction.create.mockImplementation(({ data }) =>
+      Promise.resolve(data),
+    );
+
+    const saved = await service.runForBatch('CB1');
+
+    expect(client.predictBatch).toHaveBeenCalledTimes(2);
+    expect(saved.status).toBe('valid');
+    expect(saved.predictedPhase).toBe('cooling');
+    expect(compostingPhase.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        batchId: 'CB1',
+        phaseName: 'Cooling Phase',
+        status: 'active',
+      }),
+    });
+    expect(loggerWarn).toHaveBeenCalledTimes(1);
   });
 
   it('blocks backwards phase transition and saves guarded predictions without changing phase', async () => {
