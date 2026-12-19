@@ -119,7 +119,6 @@ describe('PredictionsClientService', () => {
     reason: 'prediction_generated',
     estimated_cooling_days_remaining: 3.5,
     is_stabilized: false,
-    created_at: '2026-11-30T18:55:00.000Z',
   };
 
   afterEach(() => {

@@ -118,11 +118,6 @@ export class PredictionsService {
       }
     }
 
-    const parsedCreatedAt = new Date(response.created_at);
-    const createdAt = Number.isNaN(parsedCreatedAt.getTime())
-      ? new Date()
-      : parsedCreatedAt;
-
     const saved = await createWithUniqueIdRetry(() =>
       this.prisma.batchPrediction.create({
         data: {
@@ -135,7 +130,6 @@ export class PredictionsService {
           estimatedCoolingDaysRemaining:
             response.estimated_cooling_days_remaining,
           isStabilized: response.is_stabilized,
-          createdAt,
         },
       }),
     );

@@ -104,7 +104,6 @@ describe('PredictionsService', () => {
         reason: 'prediction_generated',
         estimated_cooling_days_remaining: null,
         is_stabilized: false,
-        created_at: '2026-11-15T10:05:00Z',
       })
       .mockResolvedValueOnce({
         predicted_phase: 'cooling',
@@ -115,7 +114,6 @@ describe('PredictionsService', () => {
         reason: 'prediction_generated',
         estimated_cooling_days_remaining: 4.1,
         is_stabilized: false,
-        created_at: '2026-11-15T10:05:05Z',
       });
     batchPrediction.create.mockImplementation(({ data }) =>
       Promise.resolve(data),
@@ -164,7 +162,6 @@ describe('PredictionsService', () => {
       reason: 'low_confidence',
       estimated_cooling_days_remaining: null,
       is_stabilized: false,
-      created_at: '2026-11-15T10:05:00Z',
     });
     batchPrediction.create.mockImplementation(({ data }) =>
       Promise.resolve(data),
@@ -200,7 +197,6 @@ describe('PredictionsService', () => {
       reason: 'prediction_generated',
       estimated_cooling_days_remaining: 0,
       is_stabilized: true,
-      created_at: '2026-11-15T10:05:00Z',
     });
     batchPrediction.create.mockImplementation(({ data }) =>
       Promise.resolve(data),

@@ -27,7 +27,6 @@ export const saganaAiResponseSchema = z.object({
   reason: z.string(),
   estimated_cooling_days_remaining: z.number().min(0).nullable(),
   is_stabilized: z.boolean(),
-  created_at: z.string(),
 });
 
 export type SaganaAiResponse = z.infer<typeof saganaAiResponseSchema>;
