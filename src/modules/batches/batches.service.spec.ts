@@ -171,4 +171,52 @@ describe('BatchesService', () => {
       expect.objectContaining({ skip: 0, take: 201 }),
     );
   });
+
+  it('exposes latestPrediction as null or the latest prediction record', async () => {
+    user.findUnique.mockResolvedValue({ barangayId: 'barangay' });
+    compostBatch.findFirst.mockResolvedValueOnce({
+      id: 'b1',
+      status: 'active',
+      completionDate: null,
+      machine: { name: 'Machine' },
+      feedstocks: [],
+      finalWeight: null,
+      compostingPhases: [],
+      predictions: [],
+    });
+    const withoutPrediction = await service.get('user', 'b1');
+    expect(withoutPrediction.latestPrediction).toBeNull();
+
+    const createdAt = new Date('2026-11-30T18:55:00Z');
+    compostBatch.findFirst.mockResolvedValueOnce({
+      id: 'b2',
+      status: 'active',
+      completionDate: null,
+      machine: { name: 'Machine' },
+      feedstocks: [],
+      finalWeight: null,
+      compostingPhases: [],
+      predictions: [
+        {
+          predictedPhase: 'cooling',
+          confidenceScore: 0.93,
+          status: 'valid',
+          reason: 'prediction_generated',
+          estimatedCoolingDaysRemaining: 4.2,
+          isStabilized: false,
+          createdAt,
+        },
+      ],
+    });
+    const withPrediction = await service.get('user', 'b2');
+    expect(withPrediction.latestPrediction).toEqual({
+      predictedPhase: 'cooling',
+      confidenceScore: 0.93,
+      status: 'valid',
+      reason: 'prediction_generated',
+      estimatedCoolingDaysRemaining: 4.2,
+      isStabilized: false,
+      createdAt,
+    });
+  });
 });

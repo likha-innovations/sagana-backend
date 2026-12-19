@@ -21,6 +21,7 @@ const include = {
   machine: { select: { name: true, macAddress: true } },
   feedstocks: { include: { feedstock: true } },
   compostingPhases: { orderBy: { timestamp: 'asc' as const } },
+  predictions: { orderBy: { createdAt: 'desc' as const }, take: 1 },
 };
 type Batch = Prisma.CompostBatchGetPayload<{ include: typeof include }>;
 type HistoryQuery = {
@@ -31,6 +32,7 @@ type HistoryQuery = {
 };
 
 function present(batch: Batch) {
+  const latest = batch.predictions?.[0] ?? null;
   return {
     id: batch.id,
     machineId: batch.machineId,
@@ -41,6 +43,17 @@ function present(batch: Batch) {
     machineName: batch.machine.name,
     finalWeight: batch.finalWeight ?? null,
     compostingPhases: batch.compostingPhases,
+    latestPrediction: latest
+      ? {
+          predictedPhase: latest.predictedPhase,
+          confidenceScore: latest.confidenceScore,
+          status: latest.status,
+          reason: latest.reason,
+          estimatedCoolingDaysRemaining: latest.estimatedCoolingDaysRemaining,
+          isStabilized: latest.isStabilized,
+          createdAt: latest.createdAt,
+        }
+      : null,
     feedstocks: batch.feedstocks.map((item) => ({
       id: item.id,
       feedstockId: item.feedstockId,

@@ -22,7 +22,7 @@ All routes require Bearer token authentication and operate on non-removed machin
 ## 🔍 Detailed Endpoints
 
 ### 1. `GET /batches`
-Lists all composting batches for machines belonging to the user's assigned barangay. Responses include associated feedstocks, composting phases, machine name, and optional compost output. If a batch has a `completionDate`, the computed status is reported as `completed` regardless of the raw database column value.
+Lists all composting batches for machines belonging to the user's assigned barangay. Responses include associated feedstocks, composting phases, `latestPrediction` (see [Batch Predictions](/modules/predictions)), machine name, and optional compost output. If a batch has a `completionDate`, the computed status is reported as `completed` regardless of the raw database column value.
 
 * **Headers:** `Authorization: Bearer <clerk_session_token>`
 * **Success Response (200 OK):**

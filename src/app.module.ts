@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller';
 import { DatabaseModule } from './infrastructure/database/database.module';
@@ -19,6 +20,7 @@ import { BatchesModule } from './modules/batches/batches.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { MethaneModule } from './modules/methane/methane.module';
+import { PredictionsModule } from './modules/predictions/predictions.module';
 import { ZodValidationPipe } from 'nestjs-zod';
 
 @Module({
@@ -28,6 +30,7 @@ import { ZodValidationPipe } from 'nestjs-zod';
       envFilePath: ['.env.development', '.env'],
       validate,
     }),
+    ScheduleModule.forRoot(),
     ThrottlerModule.forRoot([
       {
         ttl: 60000,
@@ -47,6 +50,7 @@ import { ZodValidationPipe } from 'nestjs-zod';
     WebhooksModule,
     AuditLogsModule,
     MethaneModule,
+    PredictionsModule,
   ],
   controllers: [AppController],
   providers: [
