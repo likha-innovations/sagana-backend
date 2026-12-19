@@ -139,6 +139,21 @@ describe('PredictionsService', () => {
         status: 'active',
       }),
     });
+    expect(notificationsService.create).toHaveBeenCalledWith({
+      barangayId: 'BR1',
+      machineId: 'M1',
+      batchId: 'CB1',
+      type: 'batch',
+      severity: 'info',
+      title: 'SAGANA-1: Cooling Phase',
+      message: 'SAGANA-1 entered Cooling Phase (~5 days remaining).',
+      metadata: expect.objectContaining({
+        eventType: 'BATCH_PHASE_CHANGED',
+        batchId: 'CB1',
+        predictedPhase: 'cooling',
+        phaseName: 'Cooling Phase',
+      }),
+    });
   });
 
   it('keeps initial valid Cooling result when full-history follow-up is non-valid', async () => {
@@ -192,6 +207,18 @@ describe('PredictionsService', () => {
       }),
     });
     expect(loggerWarn).toHaveBeenCalledTimes(1);
+    expect(notificationsService.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'batch',
+        severity: 'info',
+        title: 'SAGANA-1: Cooling Phase',
+        message: 'SAGANA-1 entered Cooling Phase.',
+        metadata: expect.objectContaining({
+          eventType: 'BATCH_PHASE_CHANGED',
+          phaseName: 'Cooling Phase',
+        }),
+      }),
+    );
   });
 
   it('blocks backwards phase transition and saves guarded predictions without changing phase', async () => {
@@ -228,6 +255,7 @@ describe('PredictionsService', () => {
     ).toEqual(startDate);
     expect(saved.status).toBe('guarded');
     expect(compostingPhase.create).not.toHaveBeenCalled();
+    expect(notificationsService.create).not.toHaveBeenCalled();
   });
 
   it('creates at most one batch_stabilized notification', async () => {

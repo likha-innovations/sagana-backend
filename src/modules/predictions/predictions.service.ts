@@ -170,6 +170,28 @@ export class PredictionsService {
             }),
           );
         });
+
+        const eta = response.estimated_cooling_days_remaining;
+        const etaSuffix =
+          response.predicted_phase === 'cooling' && eta !== null
+            ? ` (~${eta < 1 ? eta.toFixed(1) : Math.ceil(eta)} days remaining)`
+            : '';
+        await this.notificationsService.create({
+          barangayId: batch.machine.barangayId,
+          machineId: batch.machine.id,
+          batchId: batch.id,
+          type: 'batch',
+          severity: 'info',
+          title: `${batch.machine.name}: ${phaseName}`,
+          message: `${batch.machine.name} entered ${phaseName}${etaSuffix}.`,
+          metadata: {
+            eventType: 'BATCH_PHASE_CHANGED',
+            batchId: batch.id,
+            predictedPhase: response.predicted_phase,
+            phaseName,
+            predictionId: saved.id,
+          },
+        });
       }
     }
 
