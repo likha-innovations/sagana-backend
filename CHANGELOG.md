@@ -5,6 +5,26 @@ All notable changes to the SAGANA Backend API will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0](https://github.com/likha-innovations/sagana-backend/compare/v0.6.2...v0.7.0) (2026-12-19)
+
+
+### Added
+
+* **predictions:** integrate Sagana AI batch predictions, 24h scheduler, and latestPrediction ([bd175c3](https://github.com/likha-innovations/sagana-backend/commit/bd175c3fbfacaabae6f512848be1febf2dfbfc0c))
+* **predictions:** integrate Sagana AI batch predictions, 24h scheduler, and latestPrediction ([957ca76](https://github.com/likha-innovations/sagana-backend/commit/957ca760afd8b7c0cc5a9952dd6269c887bb6560))
+* **predictions:** notify barangay operators on phase changes ([f8e4f85](https://github.com/likha-innovations/sagana-backend/commit/f8e4f85a4e03bec75bc0136a4f1541904d8fa0a0))
+
+
+### Fixed
+
+* align the schema that removes created_at in the payload ([68f1bbb](https://github.com/likha-innovations/sagana-backend/commit/68f1bbb29e7fb229b5c1093d7d240261c85ab821))
+* **predictions:** guard cooling follow-up and delete-machines FK ([e1d3838](https://github.com/likha-innovations/sagana-backend/commit/e1d3838d401b9364c31f3d08cb85490a26f970f1))
+
+
+### Changed
+
+* **predictions:** rename saganaAi schemas and types to prediction ([1731318](https://github.com/likha-innovations/sagana-backend/commit/1731318c5adbb9e780cf27d81b53e43f2d788fd7))
+
 ## [0.6.2](https://github.com/likha-innovations/sagana-backend/compare/v0.6.1...v0.6.2) (2026-12-18)
 
 
