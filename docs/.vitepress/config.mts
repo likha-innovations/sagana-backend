@@ -59,6 +59,7 @@ export default withMermaid(
             { text: 'Clerk Webhooks (Admin Sync)', link: '/modules/webhooks' },
             { text: 'Machines & Hardware Management', link: '/modules/machines' },
             { text: 'Batches & Sensor History', link: '/modules/batches' },
+            { text: 'Batch Predictions', link: '/modules/predictions' },
             { text: 'Feedstocks Module', link: '/modules/feedstocks' },
             { text: 'Barangays Module', link: '/modules/barangays' },
             { text: 'In-App Notifications', link: '/modules/notifications' },

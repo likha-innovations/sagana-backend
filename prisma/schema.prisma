@@ -72,6 +72,7 @@ model CompostBatch {
   compostingPhases CompostingPhase[]
   sensorReadings   SensorReading[]
   notifications    Notification[]
+  predictions      BatchPrediction[]
 
   @@map("compost_batches")
 }
@@ -179,4 +180,21 @@ model AuditLog {
   @@index([entityType, entityId, createdAt(sort: Desc)])
   @@index([createdAt(sort: Desc)])
   @@map("audit_logs")
+}
+
+model BatchPrediction {
+  id                            String   @id @default(cuid()) @map("prediction_id")
+  batchId                       String   @map("batch_id")
+  predictedPhase                String?  @map("predicted_phase")
+  confidenceScore               Float?   @map("confidence_score")
+  status                        String
+  reason                        String
+  estimatedCoolingDaysRemaining Float?   @map("estimated_cooling_days_remaining")
+  isStabilized                  Boolean  @default(false) @map("is_stabilized")
+  createdAt                     DateTime @default(now()) @map("created_at")
+
+  batch CompostBatch @relation(fields: [batchId], references: [id])
+
+  @@index([batchId, createdAt(sort: Desc)])
+  @@map("batch_predictions")
 }

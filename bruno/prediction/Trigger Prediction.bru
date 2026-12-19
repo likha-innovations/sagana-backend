@@ -1,0 +1,19 @@
+meta {
+  name: Trigger Prediction
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/batches/:id/predict
+  body: none
+  auth: bearer
+}
+
+params:path {
+  id: CB2611TDX99S
+}
+
+auth:bearer {
+  token: {{token}}
+}

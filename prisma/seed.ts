@@ -154,6 +154,9 @@ async function purgeMachineData(machineId: string) {
         OR: [{ batchId: { in: batchIds } }, { machineId, type: 'automation' }],
       },
     });
+    await prisma.batchPrediction.deleteMany({
+      where: { batchId: { in: batchIds } },
+    });
     await prisma.sensorReading.deleteMany({
       where: { batchId: { in: batchIds } },
     });

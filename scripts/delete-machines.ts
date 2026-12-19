@@ -80,6 +80,10 @@ async function main() {
         where: { batchId: { in: batchIds } },
       });
 
+      const deletedPredictions = await tx.batchPrediction.deleteMany({
+        where: { batchId: { in: batchIds } },
+      });
+
       const deletedNotifications = await tx.notification.deleteMany({
         where: {
           OR: [
@@ -105,6 +109,7 @@ async function main() {
         batches: deletedBatches.count,
         batchFeedstocks: deletedFeedstocks.count,
         compostingPhases: deletedPhases.count,
+        batchPredictions: deletedPredictions.count,
       };
     });
 

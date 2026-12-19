@@ -46,6 +46,21 @@ const envSchema = z.object({
     .int()
     .min(0)
     .default(900_000),
+
+  // Sagana AI Service (Optional in local dev; required for batch predictions)
+  SAGANA_AI_URL: z
+    .string()
+    .optional()
+    .transform((val) =>
+      val?.trim() ? val.trim().replace(/\/+$/, '') : undefined,
+    )
+    .refine((val) => !val || z.string().url().safeParse(val).success, {
+      message: 'SAGANA_AI_URL must be a valid URL',
+    }),
+  SAGANA_AI_API_KEY: z
+    .string()
+    .optional()
+    .transform((val) => (val?.trim() ? val.trim() : undefined)),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;
