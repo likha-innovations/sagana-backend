@@ -1,6 +1,6 @@
 import { z } from 'zod/v4';
 
-export interface SaganaAiReading {
+export interface PredictionReading {
   timestamp_utc: string;
   temperature_left: number;
   temperature_middle: number;
@@ -11,14 +11,14 @@ export interface SaganaAiReading {
   ambient_temperature_c: number;
 }
 
-export interface SaganaAiBatchRequest {
+export interface PredictionBatchRequest {
   batch_id: string;
   batch_start_date_utc: string;
   reading_interval_minutes: number;
-  readings: SaganaAiReading[];
+  readings: PredictionReading[];
 }
 
-export const saganaAiResponseSchema = z.object({
+export const predictionResponseSchema = z.object({
   predicted_phase: z.enum(['mesophilic', 'thermophilic', 'cooling']).nullable(),
   batch_id: z.string(),
   machine_id: z.string().nullable(),
@@ -29,4 +29,4 @@ export const saganaAiResponseSchema = z.object({
   is_stabilized: z.boolean(),
 });
 
-export type SaganaAiResponse = z.infer<typeof saganaAiResponseSchema>;
+export type PredictionResponse = z.infer<typeof predictionResponseSchema>;

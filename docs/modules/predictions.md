@@ -1,4 +1,4 @@
-# Batch Predictions (Sagana AI)
+# Batch Predictions
 
 The Predictions module (`src/modules/predictions/`) integrates `sagana-backend` with the stateless `sagana-ai` service (`POST /predict/batch`) to classify composting phases, estimate remaining cooling days, and detect harvest stabilization.
 

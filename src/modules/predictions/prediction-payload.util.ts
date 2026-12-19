@@ -3,8 +3,8 @@ import {
   extractSensorMetrics,
 } from '../telemetry/sensor-payload.util';
 import type {
-  SaganaAiBatchRequest,
-  SaganaAiReading,
+  PredictionBatchRequest,
+  PredictionReading,
 } from './dto/prediction.dto';
 
 export interface SensorReadingRow {
@@ -22,7 +22,7 @@ function inRange(
   );
 }
 
-function toReading(row: SensorReadingRow): SaganaAiReading | null {
+function toReading(row: SensorReadingRow): PredictionReading | null {
   const details = extractSensorDetails(row.payload);
   const metrics = extractSensorMetrics(row.payload);
 
@@ -66,13 +66,13 @@ function toReading(row: SensorReadingRow): SaganaAiReading | null {
 
 export function buildHourlyReadings(
   rows: SensorReadingRow[],
-): SaganaAiReading[] {
+): PredictionReading[] {
   const sorted = [...rows].sort(
     (a, b) => a.recordedAt.getTime() - b.recordedAt.getTime(),
   );
 
   // Keep the latest valid reading per UTC hour bucket to satisfy the 1-hr cadence.
-  const byHour = new Map<number, SaganaAiReading>();
+  const byHour = new Map<number, PredictionReading>();
   for (const row of sorted) {
     const reading = toReading(row);
     if (!reading) continue;
@@ -87,7 +87,7 @@ export function buildBatchPredictionRequest(
   batchId: string,
   startDate: Date,
   rows: SensorReadingRow[],
-): SaganaAiBatchRequest | null {
+): PredictionBatchRequest | null {
   const startMs = startDate.getTime();
   const eligible = rows.filter((row) => row.recordedAt.getTime() >= startMs);
   const readings = buildHourlyReadings(eligible);

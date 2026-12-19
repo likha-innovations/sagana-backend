@@ -6,9 +6,9 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { LoggerService } from '../../core/logger/logger.service';
 import {
-  SaganaAiBatchRequest,
-  SaganaAiResponse,
-  saganaAiResponseSchema,
+  PredictionBatchRequest,
+  PredictionResponse,
+  predictionResponseSchema,
 } from './dto/prediction.dto';
 
 const REQUEST_TIMEOUT_MS = 60_000;
@@ -31,7 +31,9 @@ export class PredictionsClientService {
     return Boolean(this.baseUrl && this.apiKey);
   }
 
-  private async postPredict(payload: SaganaAiBatchRequest): Promise<Response> {
+  private async postPredict(
+    payload: PredictionBatchRequest,
+  ): Promise<Response> {
     try {
       return await fetch(`${this.baseUrl}/predict/batch`, {
         method: 'POST',
@@ -44,19 +46,21 @@ export class PredictionsClientService {
       });
     } catch (err) {
       this.logger.error(
-        `Sagana AI request failed: ${err instanceof Error ? err.message : String(err)}`,
+        `Prediction service request failed: ${err instanceof Error ? err.message : String(err)}`,
         PredictionsClientService.name,
       );
       throw new ServiceUnavailableException(
-        'Sagana AI service is unreachable or timed out',
+        'Prediction service is unreachable or timed out',
       );
     }
   }
 
-  async predictBatch(payload: SaganaAiBatchRequest): Promise<SaganaAiResponse> {
+  async predictBatch(
+    payload: PredictionBatchRequest,
+  ): Promise<PredictionResponse> {
     if (!this.isConfigured()) {
       throw new ServiceUnavailableException(
-        'Sagana AI service is not configured',
+        'Prediction service is not configured',
       );
     }
 
@@ -71,21 +75,21 @@ export class PredictionsClientService {
     }
 
     if (response.status === 503) {
-      throw new ServiceUnavailableException('Sagana AI service is warming up');
+      throw new ServiceUnavailableException('Prediction service is warming up');
     }
 
     if (!response.ok) {
       const errorText = await response.text();
       this.logger.error(
-        `Sagana AI error ${response.status}: ${errorText}`,
+        `Prediction service error ${response.status}: ${errorText}`,
         PredictionsClientService.name,
       );
       throw new BadGatewayException(
-        `Sagana AI request failed with status ${response.status}`,
+        `Prediction service request failed with status ${response.status}`,
       );
     }
 
     const json: unknown = await response.json();
-    return saganaAiResponseSchema.parse(json);
+    return predictionResponseSchema.parse(json);
   }
 }
