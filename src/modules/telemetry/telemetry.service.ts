@@ -934,7 +934,7 @@ export class TelemetryService implements OnModuleInit, OnModuleDestroy {
                 aeration_mode: nextMode,
                 aeration_remaining_ms: Math.round(offMin * 60_000),
               },
-            } as Prisma.InputJsonValue;
+            };
           }
 
           return tx.machine.update({
