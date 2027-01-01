@@ -16,6 +16,25 @@ import { normalizeBarangayCode } from '../barangays/barangay-code';
 import type { RequestUser } from '../../core/types/auth.types';
 import { resolveUserBarangayScope } from '../../core/utils/barangay-scope';
 import { buildAdminInviteEmail } from '../../core/email';
+import {
+  displaySettings,
+  operatorSettings,
+  type UpdateSettingsDto,
+} from './dto/user-settings.dto';
+
+function settingsFor(user: RequestUser) {
+  if (user.status !== 'active')
+    throw new ForbiddenException('Active account required');
+  switch (user.role) {
+    case 'operator':
+      return operatorSettings;
+    case 'admin':
+    case 'superadmin':
+      return displaySettings;
+    default:
+      throw new ForbiddenException('Unsupported account role');
+  }
+}
 
 const barangayProfile = {
   select: { id: true, name: true, status: true, createdAt: true },
@@ -37,6 +56,38 @@ export class UsersService {
     private readonly logger: LoggerService,
     @Optional() private readonly telemetryGateway?: TelemetryGateway,
   ) {}
+
+  async getSettings(user: RequestUser) {
+    const schema = settingsFor(user);
+    const row = await this.prisma.userSettings.findUnique({
+      where: { userId: user.id },
+      select: { settings: true },
+    });
+    return schema.parse(row?.settings ?? {});
+  }
+
+  async updateSettings(user: RequestUser, patch: UpdateSettingsDto) {
+    const schema = settingsFor(user);
+    if (patch.notifications && user.role !== 'operator') {
+      throw new ForbiddenException(
+        'Notification preferences require operator access',
+      );
+    }
+    // Merge inside the upsert so concurrent switches cannot overwrite each other.
+    const [row] = await this.prisma.$queryRaw<{ settings: unknown }[]>`
+      INSERT INTO user_settings (user_id, settings)
+      VALUES (${user.id}, ${JSON.stringify(patch)}::jsonb)
+      ON CONFLICT (user_id) DO UPDATE SET settings =
+        user_settings.settings || EXCLUDED.settings ||
+        CASE WHEN EXCLUDED.settings ? 'notifications' THEN
+          jsonb_build_object('notifications',
+            COALESCE(user_settings.settings -> 'notifications', '{}'::jsonb)
+            || (EXCLUDED.settings -> 'notifications'))
+        ELSE '{}'::jsonb END
+      RETURNING settings
+    `;
+    return schema.parse(row.settings);
+  }
 
   async getProfile(userId: string) {
     this.logger.log(`Fetching profile for user ${userId}`, UsersService.name);
