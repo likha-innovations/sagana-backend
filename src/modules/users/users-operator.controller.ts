@@ -1,7 +1,12 @@
 import { Controller, Get, Patch, Post, Body, UseGuards } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { UsersService } from './users.service';
-import { CurrentUserId } from '../../core/decorators/current-user.decorator';
+import {
+  CurrentUser,
+  CurrentUserId,
+} from '../../core/decorators/current-user.decorator';
+import type { RequestUser } from '../../core/types/auth.types';
+import { UpdateSettingsDto, operatorSettings } from './dto/user-settings.dto';
 import { Audit } from '../../core/decorators/audit.decorator';
 import { OperatorOnly } from '../../core/decorators/operator-only.decorator';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -26,6 +31,71 @@ import {
 @Controller()
 export class UsersOperatorController {
   constructor(private readonly usersService: UsersService) {}
+
+  @Get('me/settings')
+  @ApiOperation({
+    summary: '[Shared] Get my settings',
+    description:
+      'All active accounts receive theme and language. Only operators receive notification preferences.',
+  })
+  @ApiResponse({
+    status: 200,
+    content: {
+      'application/json': {
+        example: successExample(operatorSettings.parse({})),
+      },
+    },
+  })
+  @ApiErrorExample(
+    401,
+    'Authentication required.',
+    'Authentication token missing',
+  )
+  @ApiErrorExample(403, 'Account unavailable.', 'Active account required')
+  getSettings(@CurrentUser() user: RequestUser) {
+    return this.usersService.getSettings(user);
+  }
+
+  @Patch('me/settings')
+  @ApiOperation({
+    summary: '[Shared] Update my settings',
+    description:
+      'Send only changed fields. Notification switches are independent and operator-only.',
+  })
+  @ApiBody({
+    type: UpdateSettingsDto,
+    examples: {
+      mute: { value: { notifications: { inApp: false } } },
+      display: { value: { theme: 'dark', language: 'tl' } },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    content: {
+      'application/json': {
+        example: successExample(
+          operatorSettings.parse({ notifications: { inApp: false } }),
+        ),
+      },
+    },
+  })
+  @ApiErrorExample(400, 'Invalid or empty preferences.', 'Validation failed')
+  @ApiErrorExample(
+    401,
+    'Authentication required.',
+    'Authentication token missing',
+  )
+  @ApiErrorExample(
+    403,
+    'Forbidden setting or account.',
+    'Notification preferences require operator access',
+  )
+  updateSettings(
+    @CurrentUser() user: RequestUser,
+    @Body() patch: UpdateSettingsDto,
+  ) {
+    return this.usersService.updateSettings(user, patch);
+  }
 
   @Get('me')
   @ApiOperation({

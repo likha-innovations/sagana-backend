@@ -64,6 +64,8 @@ describe('Swagger documentation', () => {
       ['get', '/health', 'System', 'Public'],
       ['get', '/me', 'Profile', 'Shared'],
       ['patch', '/me', 'Profile', 'Shared'],
+      ['get', '/me/settings', 'Profile', 'Shared'],
+      ['patch', '/me/settings', 'Profile', 'Shared'],
       ['post', '/me/barangay-code', 'Profile', 'Shared'],
       ['post', '/admin/change-password', 'Users', 'Admin'],
       ['post', '/superadmin/admins', 'Users', 'Superadmin'],
@@ -127,6 +129,7 @@ describe('Swagger documentation', () => {
     }
     for (const [method, path] of [
       ['patch', '/me'],
+      ['patch', '/me/settings'],
       ['post', '/me/barangay-code'],
       ['post', '/barangays/validate-code'],
       ['patch', '/machines/{id}'],
