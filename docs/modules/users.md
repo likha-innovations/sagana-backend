@@ -9,6 +9,8 @@ The **Users Module** manages user identity data within the local PostgreSQL data
 | Method | Endpoint | Protected | Description |
 | :--- | :--- | :--- | :--- |
 | **`GET`** | `/me` | 🔒 Shared | Retrieves the database profile for the currently logged-in user. |
+| **`GET`** | `/me/settings` | 🔒 Shared | Returns active users' preferences. Defaults are light theme and English. Operators also receive `notifications.inApp` and `notifications.push`, both on by default. |
+| **`PATCH`** | `/me/settings` | 🔒 Shared | Send only changed fields, such as `{"theme":"dark","language":"tl"}`. Operators can send `{"notifications":{"inApp":false}}` without changing push. The first update creates the row. |
 | **`PATCH`** | `/me` | 🔒 Shared | Partially updates profile fields (`firstName`, `lastName`, `birthday`). |
 | **`POST`** | `/me/barangay-code` | 🔒 Operator | Validates a barangay code and assigns the barangay to an unassigned account. |
 | **`GET`** | `/operators` | 🔒 Admin | Retrieves operator accounts in the admin's barangay (or all/filtered for superadmin). |

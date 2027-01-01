@@ -1,0 +1,15 @@
+meta {
+  name: Get Settings (Me)
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/me/settings
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}

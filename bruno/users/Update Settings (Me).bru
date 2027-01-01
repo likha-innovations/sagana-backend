@@ -1,0 +1,26 @@
+meta {
+  name: Update Settings (Me)
+  type: http
+  seq: 10
+}
+
+patch {
+  url: {{baseUrl}}/me/settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "notifications": { "inApp": false }
+  }
+}
+
+docs {
+  Operators can update inApp and push independently.
+  All roles can send { "theme": "dark", "language": "tl" }.
+}
