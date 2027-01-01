@@ -32,9 +32,20 @@ model User {
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
 
-  barangay Barangay? @relation(fields: [barangayId], references: [id])
+  barangay Barangay?     @relation(fields: [barangayId], references: [id])
+  settings UserSettings?
 
   @@map("users")
+}
+
+model UserSettings {
+  id       Int    @id @default(autoincrement())
+  userId   String @unique @map("user_id")
+  settings Json   @default("{}") @db.JsonB
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_settings")
 }
 
 model Machine {
