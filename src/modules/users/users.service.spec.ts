@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UsersService } from './users.service';
+import { UpdateSettingsDto } from './dto/user-settings.dto';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { LoggerService } from '../../core/logger/logger.service';
 import { createClerkClient } from '@clerk/backend';
@@ -13,6 +14,7 @@ describe('UsersService', () => {
   let loggerService: { log: jest.Mock; warn: jest.Mock; error: jest.Mock };
   let telemetryGateway: { disconnectUser: jest.Mock };
   let prismaService: {
+    userSettings: { findUnique: jest.Mock };
     $transaction: jest.Mock;
     $queryRaw: jest.Mock;
     user: {
@@ -29,8 +31,97 @@ describe('UsersService', () => {
     barangay: { findUnique: jest.Mock };
   };
 
+  describe('settings', () => {
+    const operator = {
+      id: 'alice',
+      role: 'operator',
+      status: 'active',
+      barangayId: null,
+    };
+    const defaults = { theme: 'light', language: 'en' };
+    it('reads only the current account and supplies defaults without a write', async () => {
+      await expect(service.getSettings(operator)).resolves.toEqual({
+        ...defaults,
+        notifications: { inApp: true, push: true },
+      });
+      expect(prismaService.userSettings.findUnique).toHaveBeenCalledWith({
+        where: { userId: 'alice' },
+        select: { settings: true },
+      });
+      expect(prismaService.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it.each(['admin', 'superadmin'])(
+      'filters reads and rejects mixed notification writes for %s',
+      async (role) => {
+        const user = { ...operator, role };
+        prismaService.userSettings.findUnique.mockResolvedValue({
+          settings: { notifications: { inApp: false } },
+        });
+        await expect(service.getSettings(user)).resolves.toEqual(defaults);
+        await expect(
+          service.updateSettings(user, {
+            theme: 'dark',
+            notifications: { push: false },
+          }),
+        ).rejects.toMatchObject({ status: 403 });
+        expect(prismaService.$queryRaw).not.toHaveBeenCalled();
+        prismaService.$queryRaw.mockResolvedValue([
+          { settings: { theme: 'dark', notifications: { push: false } } },
+        ]);
+        await expect(
+          service.updateSettings(user, { theme: 'dark' }),
+        ).resolves.toEqual({ ...defaults, theme: 'dark' });
+      },
+    );
+
+    it.each([
+      { role: 'unknown' },
+      { status: 'unindexed' },
+      { role: 'admin', status: 'pending' },
+    ])('denies %j', async (fields) => {
+      const user = { ...operator, ...fields };
+      await expect(service.getSettings(user)).rejects.toMatchObject({
+        status: 403,
+      });
+      await expect(
+        service.updateSettings(user, { language: 'tl' }),
+      ).rejects.toMatchObject({ status: 403 });
+    });
+
+    it('writes only the supplied switch including explicit false', async () => {
+      const patch = { notifications: { push: false } };
+      prismaService.$queryRaw.mockResolvedValue([{ settings: patch }]);
+      await expect(
+        service.updateSettings(operator, UpdateSettingsDto.create(patch)),
+      ).resolves.toEqual({
+        ...defaults,
+        notifications: { push: false, inApp: true },
+      });
+      expect(prismaService.$queryRaw).toHaveBeenCalledWith(
+        expect.any(Array),
+        'alice',
+        JSON.stringify(patch),
+      );
+    });
+
+    it.each([
+      {},
+      { notifications: {} },
+      { notifications: { push: 'false' } },
+      { notifications: { other: true } },
+      { theme: 'blue' },
+      { language: 'fr' },
+      { userId: 'bob', theme: 'dark' },
+      { role: 'operator', language: 'en' },
+    ])('rejects %j', (value) => {
+      expect(() => UpdateSettingsDto.create(value)).toThrow();
+    });
+  });
+
   beforeEach(async () => {
     prismaService = {
+      userSettings: { findUnique: jest.fn() },
       $transaction: jest.fn((cb) => cb(prismaService)),
       $queryRaw: jest.fn().mockResolvedValue([]),
       user: {
